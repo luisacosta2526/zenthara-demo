@@ -33,6 +33,7 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const paymentCashA = 'c1111111-1111-4111-8111-111111111111';
   const paymentTransferA = 'c2222222-2222-4222-8222-222222222222';
   const paymentB = 'c3333333-3333-4333-8333-333333333333';
+  const paymentOverpay = 'c4444444-4444-4444-8444-444444444444';
 
   try {
     const migration001 = fs.readFileSync(
@@ -299,6 +300,16 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       [reservationA],
     );
     assert.equal(verifiedDeposit.rows[0].deposit_status, 'verified');
+    await assert.rejects(
+      client.query(
+        `INSERT INTO payments
+          (id, tenant_id, buyer_id, development_id, reservation_id, idempotency_key,
+           amount_mxn, method, status, captured_by, validated_by, validated_at)
+         VALUES ($1, $2, $3, $4, $5, $1, 100, 'cash', 'validated', $6, $6, now())`,
+        [paymentOverpay, tenantA, buyerA, developmentA, reservationA, userA],
+      ),
+      (error) => error.code === '23514',
+    );
 
     const visiblePayments = await client.query('SELECT id FROM payments ORDER BY id');
     assert.deepEqual(visiblePayments.rows.map((row) => row.id), [paymentCashA, paymentTransferA].sort());
