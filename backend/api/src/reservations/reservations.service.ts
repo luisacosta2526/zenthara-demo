@@ -234,28 +234,4 @@ export class ReservationsService {
     });
   }
 
-  async verifyDeposit(userId: string, tenantId: string, reservationId: string, verified: boolean) {
-    return this.database.withTransaction(async (client) => {
-      await this.context(client, userId, tenantId);
-      const result = await client.query(
-        `UPDATE lot_reservations
-         SET deposit_status = $3, updated_at = now()
-         WHERE id = $1 AND tenant_id = $2
-           AND status = 'active' AND deposit_status = 'pending'
-         RETURNING id, deposit_status, status`,
-        [reservationId, tenantId, verified ? 'verified' : 'rejected'],
-      );
-      if (result.rowCount !== 1) {
-        throw new ConflictException('No se puede validar el enganche: revisa el estado del apartado.');
-      }
-      await client.query(
-        `INSERT INTO audit_events
-          (tenant_id, actor_user_id, action, resource_type, resource_id, details)
-         VALUES ($1, $2, $3, 'lot_reservation', $4, $5::jsonb)`,
-        [tenantId, userId, verified ? 'reservation.deposit_verified' : 'reservation.deposit_rejected',
-          reservationId, JSON.stringify({ decision: verified ? 'verified' : 'rejected' })],
-      );
-      return result.rows[0];
-    });
-  }
 }
