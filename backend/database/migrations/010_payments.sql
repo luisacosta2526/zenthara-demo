@@ -52,6 +52,55 @@ CREATE INDEX IF NOT EXISTS idx_payments_reservation
   ON payments(tenant_id, reservation_id)
   WHERE reservation_id IS NOT NULL;
 
+-- Validar el saldo del enganche también en la base de datos y serializar
+-- cobros concurrentes del mismo apartado.
+CREATE OR REPLACE FUNCTION zenthara_guard_reservation_payment_amount()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+DECLARE
+  required_deposit numeric(14,2);
+  captured_total numeric(14,2);
+BEGIN
+  IF NEW.reservation_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT deposit_required_mxn INTO required_deposit
+    FROM lot_reservations
+   WHERE tenant_id = NEW.tenant_id
+     AND id = NEW.reservation_id
+     AND buyer_id = NEW.buyer_id
+     AND status IN ('active', 'extension_requested')
+     AND deposit_status = 'pending'
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'El apartado no admite pagos o no corresponde al comprador'
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT COALESCE(sum(amount_mxn), 0) INTO captured_total
+    FROM payments
+   WHERE tenant_id = NEW.tenant_id
+     AND reservation_id = NEW.reservation_id
+     AND status IN ('pending_validation', 'validated');
+
+  IF captured_total + NEW.amount_mxn > required_deposit THEN
+    RAISE EXCEPTION 'El pago supera el saldo pendiente del enganche'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+REVOKE ALL ON FUNCTION zenthara_guard_reservation_payment_amount() FROM PUBLIC;
+DROP TRIGGER IF EXISTS trg_guard_reservation_payment_amount ON payments;
+CREATE TRIGGER trg_guard_reservation_payment_amount
+BEFORE INSERT ON payments
+FOR EACH ROW EXECUTE FUNCTION zenthara_guard_reservation_payment_amount();
+
 -- Al validar pagos parciales que cubran el enganche, el apartado se marca
 -- verificado. Un pago pendiente o rechazado nunca cuenta para el enganche.
 CREATE OR REPLACE FUNCTION zenthara_apply_validated_reservation_deposit()
