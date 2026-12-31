@@ -9,7 +9,7 @@ function databaseWith(results) {
   const client = {
     query: async (sql, params = []) => {
       calls.push({ sql, params });
-      if (/set_config\\(/i.test(sql)) return { rows: [], rowCount: 1 };
+      if (/set_config\(/i.test(sql)) return { rows: [], rowCount: 1 };
       const next = results.shift();
       return next ?? { rows: [], rowCount: 0 };
     },
