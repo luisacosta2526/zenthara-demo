@@ -3,11 +3,13 @@ import { AuthCryptoService } from './auth-crypto.service';
 import { AuthorizationService } from './authorization.service';
 import { IdentityService } from './identity.service';
 import { AuthController } from './auth.controller';
+import { SessionGuard, TenantRoleGuard } from './auth.guards';
+import { TenantAccessService } from './tenant-access.service';
 
 @Global()
 @Module({
   controllers: [AuthController],
-  providers: [AuthCryptoService, AuthorizationService, IdentityService],
-  exports: [AuthCryptoService, AuthorizationService, IdentityService],
+  providers: [AuthCryptoService, AuthorizationService, IdentityService, TenantAccessService, SessionGuard, TenantRoleGuard],
+  exports: [AuthCryptoService, AuthorizationService, IdentityService, TenantAccessService, SessionGuard, TenantRoleGuard],
 })
 export class AuthorizationModule {}
