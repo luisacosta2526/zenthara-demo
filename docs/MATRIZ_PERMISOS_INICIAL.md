@@ -39,3 +39,14 @@
 - La respuesta evita consultar nombres o perfiles de otros usuarios; muestra el identificador del actor y los datos mínimos del evento.
 - La consulta fija el contexto RLS dentro de una transacción y no confía en un tenant enviado sin validar por los guards.
 - Requiere pruebas de integración con PostgreSQL real y revisión de políticas antes de producción.
+
+## Pruebas de aislamiento multiempresa
+
+Se añadieron pruebas automatizadas en `backend/api/test/tenant-isolation.test.cjs` para verificar:
+
+- El contexto de usuario y empresa se fija en la transacción del servidor.
+- La búsqueda de membresía usa parámetros separados para usuario y empresa; no concatena identificadores en SQL.
+- Una membresía inexistente o un rol desconocido no concede acceso.
+- La consulta de bitácora se limita a la empresa autenticada y utiliza paginación parametrizada.
+
+Estas son pruebas unitarias con una base de datos simulada: verifican el comportamiento del servicio y la forma de las consultas, pero NO demuestran por sí solas que PostgreSQL aplique RLS correctamente. Antes de producción debe añadirse una suite de integración con PostgreSQL real, dos empresas y usuarios separados, ejecutada con un rol SQL de aplicación sin privilegios de superusuario ni BYPASSRLS. Debe probar lectura, inserción, actualización, borrado y acceso cruzado, incluyendo intentos de alterar el contexto de sesión.
