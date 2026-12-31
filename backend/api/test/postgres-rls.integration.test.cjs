@@ -29,6 +29,9 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const buyerB = 'a2222222-2222-4222-8222-222222222222';
   const reservationA = 'b1111111-1111-4111-8111-111111111111';
   const extensionRequestA = 'b2222222-2222-4222-8222-222222222222';
+  const paymentCashA = 'c1111111-1111-4111-8111-111111111111';
+  const paymentTransferA = 'c2222222-2222-4222-8222-222222222222';
+  const paymentB = 'c3333333-3333-4333-8333-333333333333';
 
   try {
     const migration001 = fs.readFileSync(
@@ -132,6 +135,14 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
        ON CONFLICT (id) DO NOTHING`,
       [reservationA, tenantA, lotAvailableA, buyerA, sellerA, userA],
     );
+    await admin.query(
+      `INSERT INTO payments
+        (id, tenant_id, buyer_id, development_id, amount_mxn, method, status,
+         captured_by, validated_by, validated_at)
+       VALUES ($1, $2, $3, $4, 2500, 'cash', 'validated', $5, $5, now())
+       ON CONFLICT (id) DO NOTHING`,
+      [paymentB, tenantB, buyerB, developmentB, userB],
+    );
 
     await client.query(`SET ROLE ${roleName}`);
     await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
@@ -159,6 +170,8 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     assert.deepEqual(visibleBuyers.rows.map((row) => row.id), [buyerA]);
     const visibleReservations = await client.query('SELECT id FROM lot_reservations');
     assert.deepEqual(visibleReservations.rows.map((row) => row.id), [reservationA]);
+    const visiblePaymentsBeforeCapture = await client.query('SELECT id FROM payments');
+    assert.deepEqual(visiblePaymentsBeforeCapture.rows, []);
     const crossTenantBuyers = await client.query('SELECT id FROM buyers WHERE tenant_id = $1', [tenantB]);
     assert.equal(crossTenantBuyers.rowCount, 0);
 
@@ -177,6 +190,19 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     assert.deepEqual(sellerBuyers.rows.map((row) => row.id), [buyerA]);
     const sellerReservations = await client.query('SELECT id FROM lot_reservations');
     assert.deepEqual(sellerReservations.rows.map((row) => row.id), [reservationA]);
+    const sellerPayments = await client.query('SELECT id FROM payments ORDER BY id');
+    assert.deepEqual(sellerPayments.rows.map((row) => row.id), [paymentCashA, paymentTransferA].sort());
+    await assert.rejects(
+      client.query(
+        `INSERT INTO payments
+          (tenant_id, buyer_id, amount_mxn, method, status, captured_by)
+         VALUES ($1, $2, 100, 'cash', 'validated', $3)`,
+        [tenantA, buyerA, sellerA],
+      ),
+      (error) => error.code === '42501',
+    );
+    const sellerPaymentsBeforeCapture = await client.query('SELECT id FROM payments');
+    assert.deepEqual(sellerPaymentsBeforeCapture.rows, []);
     await assert.rejects(
       client.query(
         `INSERT INTO developments (tenant_id, code, name) VALUES ($1, 'NO-AUTORIZADO', 'No autorizado')`,
@@ -220,6 +246,48 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       [reservationA],
     );
     assert.equal(resolvedExtensionReservation.rows[0].status, 'active');
+
+    const cashPayment = await client.query(
+      `INSERT INTO payments
+        (id, tenant_id, buyer_id, development_id, reservation_id, amount_mxn,
+         method, status, captured_by, validated_by, validated_at)
+       VALUES ($1, $2, $3, $4, $5, 4000, 'cash', 'validated', $6, $6, now())
+       RETURNING id, status`,
+      [paymentCashA, tenantA, buyerA, developmentA, reservationA, userA],
+    );
+    assert.equal(cashPayment.rows[0].status, 'validated');
+    const transferPayment = await client.query(
+      `INSERT INTO payments
+        (id, tenant_id, buyer_id, development_id, reservation_id, amount_mxn,
+         method, status, reference, captured_by)
+       VALUES ($1, $2, $3, $4, $5, 6000, 'bank_transfer', 'pending_validation',
+               'REF-PRUEBA-001', $6)
+       RETURNING id, status`,
+      [paymentTransferA, tenantA, buyerA, developmentA, reservationA, userA],
+    );
+    assert.equal(transferPayment.rows[0].status, 'pending_validation');
+    const pendingDeposit = await client.query(
+      'SELECT deposit_status FROM lot_reservations WHERE id = $1',
+      [reservationA],
+    );
+    assert.equal(pendingDeposit.rows[0].deposit_status, 'pending');
+
+    const validatedTransfer = await client.query(
+      `UPDATE payments
+       SET status = 'validated', validated_by = $1, validated_at = now()
+       WHERE id = $2
+       RETURNING status`,
+      [userA, paymentTransferA],
+    );
+    assert.equal(validatedTransfer.rows[0].status, 'validated');
+    const verifiedDeposit = await client.query(
+      'SELECT deposit_status FROM lot_reservations WHERE id = $1',
+      [reservationA],
+    );
+    assert.equal(verifiedDeposit.rows[0].deposit_status, 'verified');
+
+    const visiblePayments = await client.query('SELECT id FROM payments ORDER BY id');
+    assert.deepEqual(visiblePayments.rows.map((row) => row.id), [paymentCashA, paymentTransferA].sort());
 
     const crossTenantEvents = await client.query(
       'SELECT id FROM audit_events WHERE tenant_id = $1',
