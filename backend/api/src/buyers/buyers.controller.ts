@@ -43,7 +43,7 @@ function optionalText(value: unknown, field: string, max: number): string | unde
 
 function phone(value: unknown, field: string): string {
   const result = text(value, field, 9, 16);
-  if (!/^\\+[1-9][0-9]{7,14}$/.test(result)) {
+  if (!/^\+[1-9][0-9]{7,14}$/.test(result)) {
     throw new BadRequestException(`${field} debe estar en formato internacional, por ejemplo +523312345678.`);
   }
   return result;
@@ -92,7 +92,7 @@ export class BuyersController {
       beneficiaryName,
       beneficiaryPhoneE164: beneficiaryPhone,
     };
-    if (input.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email)) {
+    if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) {
       throw new BadRequestException('El correo no tiene un formato válido.');
     }
     return this.buyers.create(ctx.userId, ctx.tenantId, ctx.role, input);
