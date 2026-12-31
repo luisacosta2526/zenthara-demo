@@ -47,8 +47,9 @@ export class PaymentsService {
     buyerId: string,
     amountMxn: number,
     method: PaymentMethod,
-    reference?: string,
-    reservationId?: string,
+    reference: string | undefined,
+    reservationId: string | undefined,
+    idempotencyKey: string,
   ) {
     if (!Number.isFinite(amountMxn) || amountMxn <= 0 || Math.round(amountMxn * 100) !== amountMxn * 100) {
       throw new BadRequestException('El importe debe ser mayor a cero y tener máximo dos decimales.');
@@ -90,17 +91,33 @@ export class PaymentsService {
       const initialStatus = method === 'cash' ? 'validated' : 'pending_validation';
       const result = await client.query(
         `INSERT INTO payments
-          (tenant_id, buyer_id, development_id, reservation_id, amount_mxn,
-           method, status, reference, captured_by, validated_by, validated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                 CASE WHEN $7 = 'validated' THEN $9 ELSE NULL END,
-                 CASE WHEN $7 = 'validated' THEN now() ELSE NULL END)
-         RETURNING id, buyer_id, development_id, reservation_id, amount_mxn,
-                   method, status, reference, captured_by, validated_by,
+          (tenant_id, buyer_id, development_id, reservation_id, idempotency_key,
+           amount_mxn, method, status, reference, captured_by, validated_by, validated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 CASE WHEN $8 = 'validated' THEN $10 ELSE NULL END,
+                 CASE WHEN $8 = 'validated' THEN now() ELSE NULL END)
+         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+         RETURNING id, buyer_id, development_id, reservation_id, idempotency_key,
+                   amount_mxn, method, status, reference, captured_by, validated_by,
                    validated_at, created_at`,
-        [tenantId, buyerId, developmentId, reservationId ?? null, amountMxn,
-          method, initialStatus, reference ?? null, userId],
+        [tenantId, buyerId, developmentId, reservationId ?? null, idempotencyKey,
+          amountMxn, method, initialStatus, reference ?? null, userId],
       );
+      if (result.rowCount === 0) {
+        const existing = await client.query(
+          `SELECT id, buyer_id, reservation_id, idempotency_key, amount_mxn, method,
+                  status, reference, captured_by, validated_by, validated_at, created_at
+           FROM payments WHERE tenant_id = $1 AND idempotency_key = $2`,
+          [tenantId, idempotencyKey],
+        );
+        if (existing.rowCount !== 1 || existing.rows[0].buyer_id !== buyerId ||
+            existing.rows[0].reservation_id !== (reservationId ?? null) ||
+            Number(existing.rows[0].amount_mxn) !== amountMxn ||
+            existing.rows[0].method !== method) {
+          throw new ConflictException('La clave de operación ya se utilizó para otro cobro.');
+        }
+        return existing.rows[0];
+      }
       const payment = result.rows[0];
       await client.query(
         `INSERT INTO audit_events
