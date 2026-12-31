@@ -101,7 +101,8 @@ BEGIN
    WHERE tenant_id = NEW.tenant_id
      AND lot_id = NEW.lot_id
      AND status IN ('active', 'extension_requested')
-     AND expires_at <= now();
+     AND expires_at <= now()
+     AND deposit_status <> 'verified';
 
   RETURN NEW;
 END;
@@ -196,7 +197,7 @@ FOR INSERT WITH CHECK (
     WHERE m.tenant_id = reservation_extension_requests.tenant_id
       AND m.user_id = zenthara_current_user_id()
       AND m.status = 'active'
-      AND m.role IN ('seller', 'secretary')
+      AND m.role IN ('owner_admin', 'backup_admin', 'seller', 'secretary')
   )
 );
 
