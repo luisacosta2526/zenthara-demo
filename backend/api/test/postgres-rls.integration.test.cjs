@@ -24,6 +24,7 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const lotAvailableA = 'f1111111-1111-4111-8111-111111111111';
   const lotPartnerA = 'f2222222-2222-4222-8222-222222222222';
   const lotB = 'f3333333-3333-4333-8333-333333333333';
+  const lotConcurrentA = 'f4444444-4444-4444-8444-444444444444';
   const buyerA = 'a1111111-1111-4111-8111-111111111111';
   const buyerB = 'a2222222-2222-4222-8222-222222222222';
   const reservationA = 'b1111111-1111-4111-8111-111111111111';
@@ -104,9 +105,10 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       `INSERT INTO lots (id, tenant_id, development_id, block, lot_number, area_m2, price_mxn, status) VALUES
        ($1, $3, $5, 'A', '1', 120, 600000, 'available'),
        ($2, $3, $5, 'A', '2', 120, 610000, 'partner_only'),
-       ($4, $6, $7, 'B', '1', 120, 620000, 'available')
+       ($4, $6, $7, 'B', '1', 120, 620000, 'available'),
+       ($8, $3, $5, 'A', '3', 120, 630000, 'available')
        ON CONFLICT (id) DO NOTHING`,
-      [lotAvailableA, lotPartnerA, tenantA, lotB, developmentA, tenantB, developmentB],
+      [lotAvailableA, lotPartnerA, tenantA, lotB, developmentA, tenantB, developmentB, lotConcurrentA],
     );
     await admin.query(
       `INSERT INTO buyers
@@ -215,6 +217,41 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       admin.query('DELETE FROM audit_events WHERE id = $1', [eventA]),
       (error) => error.code === '42501',
     );
+
+    await t.test('dos solicitudes simultáneas no pueden apartar el mismo lote', async () => {
+      const clients = [await app.connect(), await app.connect()];
+      try {
+        for (const concurrentClient of clients) {
+          await concurrentClient.query(`SET ROLE ${roleName}`);
+          await concurrentClient.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
+          await concurrentClient.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantA]);
+        }
+        const insert = (concurrentClient) => concurrentClient.query(
+          `INSERT INTO lot_reservations
+            (tenant_id, lot_id, buyer_id, seller_user_id, deposit_required_mxn,
+             status, expires_at, created_by)
+           VALUES ($1, $2, $3, $4, 10000, 'active', now() + interval '15 days', $5)`,
+          [tenantA, lotConcurrentA, buyerA, sellerA, userA],
+        );
+        const outcomes = await Promise.allSettled(clients.map(insert));
+        assert.equal(outcomes.filter((item) => item.status === 'fulfilled').length, 1);
+        const rejected = outcomes.find((item) => item.status === 'rejected');
+        assert.ok(rejected);
+        assert.equal(rejected.reason.code, '23505');
+        const count = await admin.query(
+          `SELECT count(*)::int AS total FROM lot_reservations
+           WHERE tenant_id = $1 AND lot_id = $2
+             AND status IN ('active', 'extension_requested')`,
+          [tenantA, lotConcurrentA],
+        );
+        assert.equal(count.rows[0].total, 1);
+      } finally {
+        for (const concurrentClient of clients) {
+          await concurrentClient.query('RESET ROLE').catch(() => undefined);
+          concurrentClient.release();
+        }
+      }
+    });
 
     await t.test('el usuario B no ve la empresa ni la bitácora de A', async () => {
       await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userB]);
