@@ -89,12 +89,7 @@ export class RealEstateService {
       const result = await client.query(
         `SELECT l.id, l.development_id, l.block, l.lot_number, l.area_m2, l.frontage_m,
                 l.depth_m, l.price_mxn,
-                CASE WHEN l.status = 'available' AND EXISTS (
-                  SELECT 1 FROM lot_reservations r
-                  WHERE r.tenant_id = l.tenant_id AND r.lot_id = l.id
-                    AND r.status IN ('active', 'extension_requested')
-                    AND (r.deposit_status = 'verified' OR r.expires_at > now())
-                ) THEN 'reserved' ELSE l.status END AS status,
+                zenthara_lot_effective_status(l.tenant_id, l.id, l.status) AS status,
                 l.created_at, l.updated_at
          FROM lots l
          WHERE l.tenant_id = $1
@@ -119,6 +114,54 @@ export class RealEstateService {
   }
 
   async createLot(userId: string, tenantId: string, input: CreateLotInput) {
+    return this.database.withTransaction(async (client) => {
+      await this.setTenantContext(client, userId, tenantId);
+      const result = await client.query(
+        `INSERT INTO lots
+          (tenant_id, development_id, block, lot_number, area_m2,
+           frontage_m, depth_m, price_mxn)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, development_id, block, lot_number, area_m2, frontage_m,
+                   depth_m, price_mxn, status, created_at, updated_at`,
+        [
+          tenantId,
+          input.developmentId,
+          input.block ?? '',
+          input.lotNumber,
+          input.areaM2,
+          input.frontageM ?? null,
+          input.depthM ?? null,
+          input.priceMxn,
+        ],
+      );
+      const row = result.rows[0];
+      await client.query(
+        `INSERT INTO audit_events
+          (tenant_id, actor_user_id, action, resource_type, resource_id, details)
+         VALUES ($1, $2, 'lot.created', 'lot', $3, $4::jsonb)`,
+        [tenantId, userId, row.id, JSON.stringify({
+          developmentId: row.development_id,
+          block: row.block,
+          lotNumber: row.lot_number,
+        })],
+      );
+      return {
+        id: row.id,
+        developmentId: row.development_id,
+        block: row.block,
+        lotNumber: row.lot_number,
+        areaM2: Number(row.area_m2),
+        frontageM: row.frontage_m === null ? null : Number(row.frontage_m),
+        depthM: row.depth_m === null ? null : Number(row.depth_m),
+        priceMxn: Number(row.price_mxn),
+        status: row.status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
+  }
+}
+async createLot(userId: string, tenantId: string, input: CreateLotInput) {
     return this.database.withTransaction(async (client) => {
       await this.setTenantContext(client, userId, tenantId);
       const result = await client.query(
