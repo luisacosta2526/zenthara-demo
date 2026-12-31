@@ -50,7 +50,8 @@ export class ReservationsService {
       return await this.database.withTransaction(async (client) => {
         await this.context(client, userId, tenantId);
         const lot = await client.query(
-          `SELECT l.id, l.development_id, l.status,
+          `SELECT l.id, l.development_id,
+                  zenthara_lot_effective_status(l.tenant_id, l.id, l.status) AS status,
                   d.reservation_deposit_mxn, d.reservation_days
            FROM lots l
            JOIN developments d
