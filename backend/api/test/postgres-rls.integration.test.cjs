@@ -52,18 +52,23 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       path.resolve(__dirname, '../../database/migrations/009_lot_reservations.sql'),
       'utf8',
     );
+    const migration010 = fs.readFileSync(
+      path.resolve(__dirname, '../../database/migrations/010_payments.sql'),
+      'utf8',
+    );
 
     await admin.query(migration001);
     await admin.query(migration006);
     await admin.query(migration007);
     await admin.query(migration008);
     await admin.query(migration009);
+    await admin.query(migration010);
     await admin.query(`DROP ROLE IF EXISTS ${roleName}`);
     await admin.query(`CREATE ROLE ${roleName} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
     await admin.query(`GRANT SELECT ON tenants, app_users, tenant_memberships TO ${roleName}`);
     await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO ${roleName}`);
-    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON developments, lots, buyers, lot_reservations, reservation_extension_requests TO ${roleName}`);
+    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON developments, lots, buyers, lot_reservations, reservation_extension_requests, payments TO ${roleName}`);
 
     await admin.query(
       `INSERT INTO tenants (id, legal_name, display_name) VALUES
