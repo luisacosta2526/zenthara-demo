@@ -89,7 +89,8 @@ export class PaymentsService {
       let developmentId = buyer.rows[0].development_id as string | null;
       if (reservationId) {
         const reservation = await client.query(
-          `SELECT r.id, r.buyer_id, r.status, r.deposit_status, l.development_id
+          `SELECT r.id, r.buyer_id, r.status, r.deposit_status,
+                  r.deposit_required_mxn, l.development_id
            FROM lot_reservations r
            JOIN lots l ON l.tenant_id = r.tenant_id AND l.id = r.lot_id
            WHERE r.tenant_id = $1 AND r.id = $2
