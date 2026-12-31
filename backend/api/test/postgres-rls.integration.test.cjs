@@ -28,6 +28,7 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const buyerA = 'a1111111-1111-4111-8111-111111111111';
   const buyerB = 'a2222222-2222-4222-8222-222222222222';
   const reservationA = 'b1111111-1111-4111-8111-111111111111';
+  const extensionRequestA = 'b2222222-2222-4222-8222-222222222222';
 
   try {
     const migration001 = fs.readFileSync(
@@ -183,7 +184,34 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       ),
       (error) => error.code === '42501',
     );
+    const extensionRequest = await client.query(
+      `INSERT INTO reservation_extension_requests
+        (id, tenant_id, reservation_id, requested_by, requested_days, reason)
+       VALUES ($1, $2, $3, $4, 5, 'El comprador solicita unos días adicionales')
+       RETURNING id, status`,
+      [extensionRequestA, tenantA, reservationA, sellerA],
+    );
+    assert.equal(extensionRequest.rows[0].status, 'pending');
+    const pendingExtensionReservation = await client.query(
+      'SELECT status FROM lot_reservations WHERE id = $1',
+      [reservationA],
+    );
+    assert.equal(pendingExtensionReservation.rows[0].status, 'extension_requested');
+
     await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
+    const approvedExtension = await client.query(
+      `UPDATE reservation_extension_requests
+       SET status = 'approved', decided_by = $1, decided_at = now()
+       WHERE id = $2
+       RETURNING status`,
+      [userA, extensionRequestA],
+    );
+    assert.equal(approvedExtension.rows[0].status, 'approved');
+    const resolvedExtensionReservation = await client.query(
+      'SELECT status FROM lot_reservations WHERE id = $1',
+      [reservationA],
+    );
+    assert.equal(resolvedExtensionReservation.rows[0].status, 'active');
 
     const crossTenantEvents = await client.query(
       'SELECT id FROM audit_events WHERE tenant_id = $1',
