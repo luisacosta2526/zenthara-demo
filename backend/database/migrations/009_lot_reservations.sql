@@ -168,6 +168,71 @@ FOR EACH ROW
 WHEN (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected'))
 EXECUTE FUNCTION zenthara_clear_extension_requested();
 
+-- Mantener el estado del inventario sincronizado sin exponer datos de otros vendedores.
+CREATE OR REPLACE FUNCTION zenthara_sync_lot_reservation_status()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+BEGIN
+  IF NEW.status IN ('active', 'extension_requested') THEN
+    UPDATE lots SET status = 'reserved', updated_at = now()
+     WHERE tenant_id = NEW.tenant_id AND id = NEW.lot_id
+       AND status = 'available';
+  ELSIF NEW.status = 'converted' THEN
+    UPDATE lots SET status = 'sold', updated_at = now()
+     WHERE tenant_id = NEW.tenant_id AND id = NEW.lot_id;
+  ELSIF NEW.status IN ('expired', 'cancelled') THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM lot_reservations r
+       WHERE r.tenant_id = NEW.tenant_id AND r.lot_id = NEW.lot_id
+         AND r.id <> NEW.id
+         AND r.status IN ('active', 'extension_requested')
+         AND (r.deposit_status = 'verified' OR r.expires_at > now())
+    ) THEN
+      UPDATE lots SET status = 'available', updated_at = now()
+       WHERE tenant_id = NEW.tenant_id AND id = NEW.lot_id
+         AND status = 'reserved';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION zenthara_lot_effective_status(
+  p_tenant_id uuid, p_lot_id uuid, p_current_status text
+)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+BEGIN
+  IF p_tenant_id IS DISTINCT FROM zenthara_current_tenant_id() THEN
+    RETURN p_current_status;
+  END IF;
+  IF p_current_status = 'reserved' AND NOT EXISTS (
+    SELECT 1 FROM lot_reservations r
+     WHERE r.tenant_id = p_tenant_id AND r.lot_id = p_lot_id
+       AND r.status IN ('active', 'extension_requested')
+       AND (r.deposit_status = 'verified' OR r.expires_at > now())
+  ) THEN
+    RETURN 'available';
+  END IF;
+  RETURN p_current_status;
+END;
+$;
+
+REVOKE ALL ON FUNCTION zenthara_sync_lot_reservation_status() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION zenthara_lot_effective_status(uuid, uuid, text) TO PUBLIC;
+
+DROP TRIGGER IF EXISTS trg_sync_lot_reservation_status ON lot_reservations;
+CREATE TRIGGER trg_sync_lot_reservation_status
+AFTER INSERT OR UPDATE OF status ON lot_reservations
+FOR EACH ROW EXECUTE FUNCTION zenthara_sync_lot_reservation_status();
+
 ALTER TABLE lot_reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reservation_extension_requests ENABLE ROW LEVEL SECURITY;
 
