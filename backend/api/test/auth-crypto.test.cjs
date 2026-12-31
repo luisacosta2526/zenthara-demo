@@ -44,3 +44,9 @@ test('TOTP rejects malformed codes', () => {
   assert.equal(cryptoService.verifyTotp('INVALID', '12ab56'), null);
   assert.equal(cryptoService.verifyTotp('INVALID', '12345'), null);
 });
+
+test('TOTP matches the published RFC 6238 SHA-1 test vector', () => {
+  const rfcSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  // RFC vector at Unix time 59 seconds: 6-digit SHA-1 code 287082.
+  assert.equal(cryptoService.verifyTotp(rfcSecret, '287082', 59000), 1);
+});
