@@ -24,7 +24,11 @@ export class ReservationsService {
       await this.context(client, userId, tenantId);
       const result = await client.query(
         `SELECT r.id, r.lot_id, r.buyer_id, r.seller_user_id,
-                r.deposit_required_mxn, r.deposit_status, r.status,
+                r.deposit_required_mxn, r.deposit_status,
+                CASE WHEN r.status IN ('active', 'extension_requested')
+                           AND r.expires_at <= now()
+                           AND r.deposit_status <> 'verified'
+                     THEN 'expired' ELSE r.status END AS status,
                 r.starts_at, r.expires_at, r.created_at,
                 b.primary_name AS buyer_name, l.development_id,
                 l.block, l.lot_number
