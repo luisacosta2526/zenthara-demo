@@ -34,7 +34,7 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     await admin.query(`DROP ROLE IF EXISTS ${roleName}`);
     await admin.query(`CREATE ROLE ${roleName} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
-    await admin.query(`GRANT SELECT ON tenants, tenant_memberships TO ${roleName}`);
+    await admin.query(`GRANT SELECT ON tenants, app_users, tenant_memberships TO ${roleName}`);
     await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO ${roleName}`);
 
     await admin.query(
@@ -71,6 +71,14 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
 
     const visibleTenants = await client.query('SELECT id FROM tenants ORDER BY id');
     assert.deepEqual(visibleTenants.rows.map((row) => row.id), [tenantA]);
+
+    const visibleUsers = await client.query('SELECT id FROM app_users ORDER BY id');
+    assert.deepEqual(visibleUsers.rows.map((row) => row.id), [userA]);
+
+    const visibleMemberships = await client.query(
+      'SELECT tenant_id, user_id FROM tenant_memberships ORDER BY tenant_id',
+    );
+    assert.deepEqual(visibleMemberships.rows, [{ tenant_id: tenantA, user_id: userA }]);
 
     const visibleEvents = await client.query('SELECT id FROM audit_events');
     assert.deepEqual(visibleEvents.rows.map((row) => row.id), [eventA]);
@@ -113,6 +121,12 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       await client.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantB]);
       const bTenants = await client.query('SELECT id FROM tenants ORDER BY id');
       assert.deepEqual(bTenants.rows.map((row) => row.id), [tenantB]);
+      const bUsers = await client.query('SELECT id FROM app_users ORDER BY id');
+      assert.deepEqual(bUsers.rows.map((row) => row.id), [userB]);
+      const bMemberships = await client.query(
+        'SELECT tenant_id, user_id FROM tenant_memberships ORDER BY tenant_id',
+      );
+      assert.deepEqual(bMemberships.rows, [{ tenant_id: tenantB, user_id: userB }]);
       const bEvents = await client.query(
         'SELECT id FROM audit_events WHERE tenant_id = $1',
         [tenantA],
