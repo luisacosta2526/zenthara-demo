@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS user_mfa_factors (
   credential_public_data jsonb,
   enabled_at timestamptz,
   last_used_at timestamptz,
+  last_totp_step bigint,
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (
     (factor_type = 'totp' AND secret_ciphertext IS NOT NULL AND secret_key_version IS NOT NULL)
@@ -79,9 +80,9 @@ CREATE INDEX IF NOT EXISTS idx_auth_challenges_expiry
   ON auth_challenges(expires_at)
   WHERE consumed_at IS NULL;
 
+-- last_totp_step permite rechazar la reutilización de un código TOTP válido.
 -- Las tablas de autenticación no se exponen directamente al navegador.
--- El acceso se realizará únicamente desde servicios backend con permisos mínimos.
--- La política final/RLS se definirá junto con el modelo de conexión por tenant y
--- el rol SQL de runtime; no usar el rol propietario de migraciones en producción.
+-- El backend usará un rol SQL de runtime con privilegios mínimos; nunca el rol
+-- propietario de migraciones. La política RLS se completará antes de producción.
 
 COMMIT;
