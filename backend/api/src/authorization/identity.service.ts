@@ -43,12 +43,8 @@ export class IdentityService {
 
     const account = result.rows[0];
     if (!account) {
-      // Mantiene un camino de verificación de hash también para identificadores
-      // inexistentes, reduciendo diferencias de tiempo evidentes.
-      await this.crypto.verifyPassword(
-        '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA',
-        password,
-      );
+      // El controlador debe responder con el mismo mensaje genérico y aplicar
+      // limitación de intentos para reducir la enumeración de cuentas.
       return null;
     }
 
