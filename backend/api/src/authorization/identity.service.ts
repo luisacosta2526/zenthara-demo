@@ -312,9 +312,16 @@ export class IdentityService {
 
       let userId: string;
       if (existing.rows[0]) {
+        // Nunca permitir que una invitación sobrescriba la contraseña de una
+        // cuenta ya activa. Solo se puede completar una identidad precreada
+        // con estado invited y sin credenciales previas.
+        if (existing.rows[0].status !== 'invited') return null;
+        const credentials = await client.query(
+          `SELECT user_id FROM user_auth_credentials WHERE user_id = $1`,
+          [existing.rows[0].id],
+        );
+        if (credentials.rowCount !== 0) return null;
         userId = existing.rows[0].id;
-        if (existing.rows[0].status === 'disabled' ||
-            existing.rows[0].status === 'locked') return null;
         await client.query(
           `UPDATE app_users
            SET full_name = $2, status = 'active', updated_at = now()
@@ -324,12 +331,7 @@ export class IdentityService {
         await client.query(
           `INSERT INTO user_auth_credentials
              (user_id, password_hash, password_changed_at, password_reset_required)
-           VALUES ($1, $2, now(), false)
-           ON CONFLICT (user_id) DO UPDATE
-             SET password_hash = EXCLUDED.password_hash,
-                 password_changed_at = now(),
-                 password_reset_required = false,
-                 updated_at = now()`,
+           VALUES ($1, $2, now(), false)`,
           [userId, passwordHash],
         );
       } else {
@@ -348,10 +350,17 @@ export class IdentityService {
         );
       }
 
+      const existingMembership = await client.query(
+        `SELECT id FROM tenant_memberships
+         WHERE tenant_id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [invitation.tenant_id, userId],
+      );
+      if (existingMembership.rowCount !== 0) return null;
+
       await client.query(
         `INSERT INTO tenant_memberships (tenant_id, user_id, role, status)
-         VALUES ($1, $2, $3, 'active')
-         ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+         VALUES ($1, $2, $3, 'active')`,
         [invitation.tenant_id, userId, invitation.role],
       );
       await client.query(
