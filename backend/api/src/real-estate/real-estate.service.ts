@@ -87,11 +87,18 @@ export class RealEstateService {
     return this.database.withTransaction(async (client) => {
       await this.setTenantContext(client, userId, tenantId);
       const result = await client.query(
-        `SELECT id, development_id, block, lot_number, area_m2, frontage_m,
-                depth_m, price_mxn, status, created_at, updated_at
-         FROM lots
-         WHERE tenant_id = $1
-           AND ($2::uuid IS NULL OR development_id = $2::uuid)
+        `SELECT l.id, l.development_id, l.block, l.lot_number, l.area_m2, l.frontage_m,
+                l.depth_m, l.price_mxn,
+                CASE WHEN l.status = 'available' AND EXISTS (
+                  SELECT 1 FROM lot_reservations r
+                  WHERE r.tenant_id = l.tenant_id AND r.lot_id = l.id
+                    AND r.status IN ('active', 'extension_requested')
+                    AND (r.deposit_status = 'verified' OR r.expires_at > now())
+                ) THEN 'reserved' ELSE l.status END AS status,
+                l.created_at, l.updated_at
+         FROM lots l
+         WHERE l.tenant_id = $1
+           AND ($2::uuid IS NULL OR l.development_id = $2::uuid)
          ORDER BY l.development_id, l.block, l.lot_number`,
         [tenantId, developmentId ?? null],
       );
