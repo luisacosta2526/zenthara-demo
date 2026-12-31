@@ -121,6 +121,18 @@ export class PaymentsService {
             reservation.rows[0].deposit_status === 'verified') {
           throw new ConflictException('El apartado no admite nuevos pagos de enganche.');
         }
+        const capturedTotal = await client.query(
+          `SELECT COALESCE(sum(amount_mxn), 0) AS total
+           FROM payments
+           WHERE tenant_id = $1 AND reservation_id = $2
+             AND status IN ('pending_validation', 'validated')`,
+          [tenantId, reservationId],
+        );
+        const remainingDeposit = Number(reservation.rows[0].deposit_required_mxn) -
+          Number(capturedTotal.rows[0].total);
+        if (amountMxn > remainingDeposit) {
+          throw new BadRequestException('El importe supera el saldo pendiente del enganche.');
+        }
         developmentId = reservation.rows[0].development_id;
       }
 
