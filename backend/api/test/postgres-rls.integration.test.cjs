@@ -164,7 +164,11 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     const sellerDevelopments = await client.query('SELECT id FROM developments');
     assert.deepEqual(sellerDevelopments.rows.map((row) => row.id), [developmentA]);
     const sellerLots = await client.query('SELECT id, status FROM lots ORDER BY id');
-    assert.deepEqual(sellerLots.rows, [{ id: lotAvailableA, status: 'available' }]);
+    assert.deepEqual(sellerLots.rows, [
+      { id: lotAvailableA, status: 'available' },
+      { id: lotPartnerA, status: 'partner_only' },
+      { id: lotConcurrentA, status: 'available' },
+    ]);
     const sellerBuyers = await client.query('SELECT id FROM buyers ORDER BY id');
     assert.deepEqual(sellerBuyers.rows.map((row) => row.id), [buyerA]);
     const sellerReservations = await client.query('SELECT id FROM lot_reservations');
