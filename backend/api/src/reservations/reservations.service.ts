@@ -70,8 +70,17 @@ export class ReservationsService {
             buyer.rows[0].development_id !== lot.rows[0].development_id) {
           throw new BadRequestException('El comprador pertenece a otro desarrollo.');
         }
-        if (!buyer.rows[0].seller_user_id && !buyer.rows[0].development_id) {
-          throw new BadRequestException('Asigna el comprador a un desarrollo y vendedor antes de apartar.');
+        if (!buyer.rows[0].seller_user_id) {
+          throw new BadRequestException('Asigna un vendedor al comprador antes de apartar.');
+        }
+        const sellerMembership = await client.query(
+          `SELECT 1 FROM tenant_memberships
+           WHERE tenant_id = $1 AND user_id = $2
+             AND role = 'seller' AND status = 'active'`,
+          [tenantId, buyer.rows[0].seller_user_id],
+        );
+        if (sellerMembership.rowCount !== 1) {
+          throw new BadRequestException('El vendedor asignado ya no está activo en esta empresa.');
         }
 
         const result = await client.query(
