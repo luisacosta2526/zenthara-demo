@@ -280,6 +280,10 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       [userA, paymentTransferA],
     );
     assert.equal(validatedTransfer.rows[0].status, 'validated');
+    await assert.rejects(
+      client.query('UPDATE payments SET amount_mxn = 1 WHERE id = $1', [paymentTransferA]),
+      (error) => error.code === '42501',
+    );
     const verifiedDeposit = await client.query(
       'SELECT deposit_status FROM lot_reservations WHERE id = $1',
       [reservationA],
