@@ -205,6 +205,177 @@ export class IdentityService {
     );
   }
 
+  /**
+   * Crea una invitación de un solo uso. El controlador debe autenticar al
+   * invitador, validar CSRF y enviar el enlace por un canal verificado.
+   * Las invitaciones no habilitan registro público.
+   */
+  async createInvitation(
+    inviterUserId: string,
+    tenantId: string,
+    role: 'owner_admin' | 'backup_admin' | 'secretary' | 'seller' | 'buyer',
+    contact: { email?: string; phoneE164?: string },
+  ): Promise<{ invitationId: string; token: string; expiresAt: string } | null> {
+    const email = contact.email?.trim().toLowerCase() || null;
+    const phone = contact.phoneE164?.trim() || null;
+    if ((!email && !phone) || (email && email.length > 254) ||
+        (phone && !/^\+[1-9]\d{7,14}$/.test(phone))) return null;
+
+    const token = this.crypto.createSessionToken();
+    const tokenHash = this.crypto.hashSessionToken(token);
+
+    return this.database.withTransaction(async (client) => {
+      const inviter = await client.query<{ role: string }>(
+        `SELECT role
+         FROM tenant_memberships
+         WHERE tenant_id = $1
+           AND user_id = $2
+           AND status = 'active'
+         FOR UPDATE`,
+        [tenantId, inviterUserId],
+      );
+      const inviterRole = inviter.rows[0]?.role;
+      const allowed =
+        inviterRole === 'owner_admin' ||
+        (inviterRole === 'backup_admin' &&
+          ['secretary', 'seller', 'buyer'].includes(role));
+      if (!allowed) return null;
+
+      const inserted = await client.query<{ id: string; expires_at: Date }>(
+        `INSERT INTO tenant_invitations
+           (tenant_id, invited_by_user_id, email, phone_e164, role,
+            token_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '72 hours')
+         RETURNING id, expires_at`,
+        [tenantId, inviterUserId, email, phone, role, tokenHash],
+      );
+
+      await client.query(
+        `INSERT INTO audit_events
+           (tenant_id, actor_user_id, action, resource_type, resource_id, details)
+         VALUES ($1, $2, 'invitation.created', 'tenant_invitation', $3,
+                 jsonb_build_object('role', $4))`,
+        [tenantId, inviterUserId, inserted.rows[0].id, role],
+      );
+
+      return {
+        invitationId: inserted.rows[0].id,
+        token,
+        expiresAt: inserted.rows[0].expires_at.toISOString(),
+      };
+    });
+  }
+
+  /**
+   * Acepta invitación, crea o reutiliza identidad y asigna la membresía
+   * dentro de una transacción. La contraseña nunca se guarda en claro.
+   */
+  async acceptInvitation(
+    token: string,
+    fullName: string,
+    password: string,
+  ): Promise<{ userId: string; tenantId: string; role: string } | null> {
+    if (!token || token.length > 128 || fullName.trim().length < 2 ||
+        fullName.trim().length > 160) return null;
+    const passwordHash = await this.crypto.hashPassword(password);
+    const tokenHash = this.crypto.hashSessionToken(token);
+
+    return this.database.withTransaction(async (client) => {
+      const found = await client.query<{
+        id: string;
+        tenant_id: string;
+        email: string | null;
+        phone_e164: string | null;
+        role: string;
+      }>(
+        `SELECT id, tenant_id, email, phone_e164, role
+         FROM tenant_invitations
+         WHERE token_hash = $1
+           AND accepted_at IS NULL
+           AND revoked_at IS NULL
+           AND expires_at > now()
+         FOR UPDATE`,
+        [tokenHash],
+      );
+      const invitation = found.rows[0];
+      if (!invitation) return null;
+
+      const existing = await client.query<{ id: string; status: string }>(
+        `SELECT id, status
+         FROM app_users
+         WHERE ($1::text IS NOT NULL AND lower(email) = $1)
+            OR ($2::text IS NOT NULL AND phone_e164 = $2)
+         LIMIT 1
+         FOR UPDATE`,
+        [invitation.email, invitation.phone_e164],
+      );
+
+      let userId: string;
+      if (existing.rows[0]) {
+        userId = existing.rows[0].id;
+        if (existing.rows[0].status === 'disabled' ||
+            existing.rows[0].status === 'locked') return null;
+        await client.query(
+          `UPDATE app_users
+           SET full_name = $2, status = 'active', updated_at = now()
+           WHERE id = $1`,
+          [userId, fullName.trim()],
+        );
+        await client.query(
+          `INSERT INTO user_auth_credentials
+             (user_id, password_hash, password_changed_at, password_reset_required)
+           VALUES ($1, $2, now(), false)
+           ON CONFLICT (user_id) DO UPDATE
+             SET password_hash = EXCLUDED.password_hash,
+                 password_changed_at = now(),
+                 password_reset_required = false,
+                 updated_at = now()`,
+          [userId, passwordHash],
+        );
+      } else {
+        const created = await client.query<{ id: string }>(
+          `INSERT INTO app_users (email, phone_e164, full_name, status)
+           VALUES ($1, $2, $3, 'active')
+           RETURNING id`,
+          [invitation.email, invitation.phone_e164, fullName.trim()],
+        );
+        userId = created.rows[0].id;
+        await client.query(
+          `INSERT INTO user_auth_credentials
+             (user_id, password_hash, password_changed_at, password_reset_required)
+           VALUES ($1, $2, now(), false)`,
+          [userId, passwordHash],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO tenant_memberships (tenant_id, user_id, role, status)
+         VALUES ($1, $2, $3, 'active')
+         ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+        [invitation.tenant_id, userId, invitation.role],
+      );
+      await client.query(
+        `UPDATE tenant_invitations
+         SET accepted_at = now(), accepted_by_user_id = $2
+         WHERE id = $1 AND accepted_at IS NULL`,
+        [invitation.id, userId],
+      );
+      await client.query(
+        `INSERT INTO audit_events
+           (tenant_id, actor_user_id, action, resource_type, resource_id, details)
+         VALUES ($1, $2, 'invitation.accepted', 'tenant_invitation', $3,
+                 jsonb_build_object('role', $4))`,
+        [invitation.tenant_id, userId, invitation.id, invitation.role],
+      );
+
+      return {
+        userId,
+        tenantId: invitation.tenant_id,
+        role: invitation.role,
+      };
+    });
+  }
+
   async verifyPassword(
     identifier: string,
     password: string,
