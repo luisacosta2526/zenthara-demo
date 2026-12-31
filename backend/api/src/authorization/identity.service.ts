@@ -137,6 +137,74 @@ export class IdentityService {
     });
   }
 
+  /**
+   * Emite un token opaco únicamente para una cuenta activa con MFA habilitado.
+   * El token en claro se devuelve una sola vez; en la base solo queda su hash.
+   * El controlador deberá entregarlo en cookie Secure/HttpOnly/SameSite.
+   */
+  async issueSession(
+    userId: string,
+    userAgentSummary?: string,
+    ipPrefix?: string,
+  ): Promise<{ token: string; expiresAt: string } | null> {
+    const eligible = await this.database.query<{ id: string }>(
+      `SELECT id
+       FROM app_users
+       WHERE id = $1
+         AND status = 'active'
+         AND second_factor_enabled = true
+       LIMIT 1`,
+      [userId],
+    );
+    if (!eligible.rows[0]) return null;
+
+    const token = this.crypto.createSessionToken();
+    const tokenHash = this.crypto.hashSessionToken(token);
+    const inserted = await this.database.query<{ expires_at: Date }>(
+      `INSERT INTO user_sessions
+         (user_id, session_token_hash, expires_at, user_agent_summary, ip_prefix)
+       VALUES ($1, $2, now() + interval '8 hours', $3, $4)
+       RETURNING expires_at`,
+      [userId, tokenHash, userAgentSummary?.slice(0, 300) ?? null, ipPrefix ?? null],
+    );
+
+    return {
+      token,
+      expiresAt: inserted.rows[0].expires_at.toISOString(),
+    };
+  }
+
+  /** Comprueba y actualiza la actividad de una sesión no revocada. */
+  async validateSession(token: string): Promise<{ userId: string } | null> {
+    if (!token || token.length > 128) return null;
+    const tokenHash = this.crypto.hashSessionToken(token);
+    const result = await this.database.query<{ user_id: string }>(
+      `UPDATE user_sessions s
+       SET last_seen_at = now()
+       FROM app_users u
+       WHERE s.user_id = u.id
+         AND s.session_token_hash = $1
+         AND s.revoked_at IS NULL
+         AND s.expires_at > now()
+         AND u.status = 'active'
+       RETURNING s.user_id`,
+      [tokenHash],
+    );
+    return result.rows[0] ? { userId: result.rows[0].user_id } : null;
+  }
+
+  /** Revoca una sesión concreta sin revelar si el token existía. */
+  async revokeSession(token: string): Promise<void> {
+    if (!token || token.length > 128) return;
+    await this.database.query(
+      `UPDATE user_sessions
+       SET revoked_at = now()
+       WHERE session_token_hash = $1
+         AND revoked_at IS NULL`,
+      [this.crypto.hashSessionToken(token)],
+    );
+  }
+
   async verifyPassword(
     identifier: string,
     password: string,
