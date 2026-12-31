@@ -60,6 +60,24 @@ export class PaymentsService {
 
     return this.database.withTransaction(async (client) => {
       await this.context(client, userId, tenantId);
+      const priorOperation = await client.query(
+        `SELECT id, buyer_id, reservation_id, amount_mxn, method, reference,
+                status, created_at
+         FROM payments
+         WHERE tenant_id = $1 AND idempotency_key = $2`,
+        [tenantId, idempotencyKey],
+      );
+      if (priorOperation.rowCount === 1) {
+        const prior = priorOperation.rows[0];
+        if (prior.buyer_id !== buyerId ||
+            prior.reservation_id !== (reservationId ?? null) ||
+            Number(prior.amount_mxn) !== amountMxn ||
+            prior.method !== method ||
+            prior.reference !== (reference ?? null)) {
+          throw new ConflictException('La clave de operación ya se utilizó para otro cobro.');
+        }
+        return prior;
+      }
       const buyer = await client.query(
         `SELECT id, development_id
          FROM buyers
