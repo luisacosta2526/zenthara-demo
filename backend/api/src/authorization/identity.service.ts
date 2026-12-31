@@ -385,6 +385,110 @@ export class IdentityService {
     });
   }
 
+  async isLoginRateLimited(identifierKey: string): Promise<boolean> {
+    const hash = this.crypto.hashSessionToken(identifierKey);
+    const result = await this.database.query<{ failed_attempts: number }>(
+      `SELECT failed_attempts
+       FROM auth_login_rate_limits
+       WHERE identifier_hash = $1
+         AND window_started_at > now() - interval '15 minutes'`,
+      [hash],
+    );
+    return (result.rows[0]?.failed_attempts ?? 0) >= 8;
+  }
+
+  async recordFailedLogin(identifierKey: string): Promise<void> {
+    const hash = this.crypto.hashSessionToken(identifierKey);
+    await this.database.query(
+      `INSERT INTO auth_login_rate_limits
+         (identifier_hash, window_started_at, failed_attempts, updated_at)
+       VALUES ($1, now(), 1, now())
+       ON CONFLICT (identifier_hash) DO UPDATE
+       SET failed_attempts = CASE
+             WHEN auth_login_rate_limits.window_started_at < now() - interval '15 minutes'
+               THEN 1
+             ELSE auth_login_rate_limits.failed_attempts + 1
+           END,
+           window_started_at = CASE
+             WHEN auth_login_rate_limits.window_started_at < now() - interval '15 minutes'
+               THEN now()
+             ELSE auth_login_rate_limits.window_started_at
+           END,
+           updated_at = now()`,
+      [hash],
+    );
+  }
+
+  async clearLoginFailures(identifierKey: string): Promise<void> {
+    await this.database.query(
+      `DELETE FROM auth_login_rate_limits WHERE identifier_hash = $1`,
+      [this.crypto.hashSessionToken(identifierKey)],
+    );
+  }
+
+  async createLoginChallenge(userId: string): Promise<string | null> {
+    const eligible = await this.database.query<{ id: string }>(
+      `SELECT id FROM app_users
+       WHERE id = $1 AND status = 'active' AND second_factor_enabled = true`,
+      [userId],
+    );
+    if (!eligible.rows[0]) return null;
+
+    const token = this.crypto.createSessionToken();
+    await this.database.query(
+      `INSERT INTO auth_challenges
+         (user_id, channel, challenge_hash, expires_at)
+       VALUES ($1, 'login_mfa', $2, now() + interval '5 minutes')`,
+      [userId, this.crypto.hashSessionToken(token)],
+    );
+    return token;
+  }
+
+  async consumeLoginChallenge(
+    token: string,
+    suppliedCode: string,
+  ): Promise<{ userId: string } | null> {
+    if (!token || token.length > 128 || !suppliedCode || suppliedCode.length > 128) {
+      return null;
+    }
+    const tokenHash = this.crypto.hashSessionToken(token);
+
+    return this.database.withTransaction(async (client) => {
+      const found = await client.query<{ id: string; user_id: string; failed_attempts: number }>(
+        `SELECT id, user_id, failed_attempts
+         FROM auth_challenges
+         WHERE challenge_hash = $1
+           AND channel = 'login_mfa'
+           AND consumed_at IS NULL
+           AND expires_at > now()
+         FOR UPDATE`,
+        [tokenHash],
+      );
+      const challenge = found.rows[0];
+      if (!challenge || challenge.failed_attempts >= 5) return null;
+
+      const valid = await this.verifySecondFactor(challenge.user_id, suppliedCode);
+      if (!valid) {
+        await client.query(
+          `UPDATE auth_challenges
+           SET failed_attempts = failed_attempts + 1
+           WHERE id = $1`,
+          [challenge.id],
+        );
+        return null;
+      }
+
+      const consumed = await client.query(
+        `UPDATE auth_challenges
+         SET consumed_at = now()
+         WHERE id = $1 AND consumed_at IS NULL
+         RETURNING id`,
+        [challenge.id],
+      );
+      return consumed.rowCount === 1 ? { userId: challenge.user_id } : null;
+    });
+  }
+
   async verifyPassword(
     identifier: string,
     password: string,
