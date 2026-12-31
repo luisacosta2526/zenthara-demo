@@ -190,8 +190,6 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     assert.deepEqual(sellerBuyers.rows.map((row) => row.id), [buyerA]);
     const sellerReservations = await client.query('SELECT id FROM lot_reservations');
     assert.deepEqual(sellerReservations.rows.map((row) => row.id), [reservationA]);
-    const sellerPayments = await client.query('SELECT id FROM payments ORDER BY id');
-    assert.deepEqual(sellerPayments.rows.map((row) => row.id), [paymentCashA, paymentTransferA].sort());
     await assert.rejects(
       client.query(
         `INSERT INTO payments
@@ -292,6 +290,10 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
 
     const visiblePayments = await client.query('SELECT id FROM payments ORDER BY id');
     assert.deepEqual(visiblePayments.rows.map((row) => row.id), [paymentCashA, paymentTransferA].sort());
+
+    await client.query('SELECT set_config($1, $2, false)', ['app.user_id', sellerA]);
+    const sellerPayments = await client.query('SELECT id FROM payments ORDER BY id');
+    assert.deepEqual(sellerPayments.rows.map((row) => row.id), [paymentCashA, paymentTransferA].sort());
 
     const crossTenantEvents = await client.query(
       'SELECT id FROM audit_events WHERE tenant_id = $1',
