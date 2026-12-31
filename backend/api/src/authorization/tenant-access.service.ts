@@ -13,8 +13,9 @@ export class TenantAccessService {
     return this.database.withTransaction(async (client) => {
       // El contexto se establece en el servidor y solo dura esta transacción.
       await client.query(
-        `SELECT set_config('app.user_id', $1, true)`,
-        [userId],
+        `SELECT set_config('app.user_id', $1, true),
+                set_config('app.tenant_id', $2, true)`,
+        [userId, tenantId],
       );
       const result = await client.query<{ tenant_id: string; role: string }>(
         `SELECT m.tenant_id, m.role
