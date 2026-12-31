@@ -3,7 +3,7 @@ import {
   OnApplicationShutdown,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Pool, QueryResult, QueryResultRow } from 'pg';
+import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 
 @Injectable()
 export class DatabaseService implements OnApplicationShutdown {
@@ -36,6 +36,24 @@ export class DatabaseService implements OnApplicationShutdown {
       throw new ServiceUnavailableException('La base de datos no está configurada.');
     }
     return this.pool.query<T>(text, values);
+  }
+
+  async withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!this.pool) {
+      throw new ServiceUnavailableException('La base de datos no está configurada.');
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async checkConnection(): Promise<boolean> {
