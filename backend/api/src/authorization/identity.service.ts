@@ -321,6 +321,12 @@ export class IdentityService {
           [existing.rows[0].id],
         );
         if (credentials.rowCount !== 0) return null;
+        const membership = await client.query(
+          `SELECT id FROM tenant_memberships
+           WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`,
+          [invitation.tenant_id, existing.rows[0].id],
+        );
+        if (membership.rowCount !== 0) return null;
         userId = existing.rows[0].id;
         await client.query(
           `UPDATE app_users
@@ -349,14 +355,6 @@ export class IdentityService {
           [userId, passwordHash],
         );
       }
-
-      const existingMembership = await client.query(
-        `SELECT id FROM tenant_memberships
-         WHERE tenant_id = $1 AND user_id = $2
-         FOR UPDATE`,
-        [invitation.tenant_id, userId],
-      );
-      if (existingMembership.rowCount !== 0) return null;
 
       await client.query(
         `INSERT INTO tenant_memberships (tenant_id, user_id, role, status)
