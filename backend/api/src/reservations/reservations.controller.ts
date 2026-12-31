@@ -97,19 +97,4 @@ export class ReservationsController {
     );
   }
 
-  @Post(':id/deposit-decision')
-  @RequireTenantRoles('owner_admin', 'backup_admin')
-  verifyDeposit(
-    @Req() request: ReservationsRequest,
-    @Param('id') id: string,
-    @Body() body: Record<string, unknown>,
-  ) {
-    const ctx = context(request);
-    if (typeof body?.verified !== 'boolean') {
-      throw new BadRequestException('Indica si el enganche quedó verificado o rechazado.');
-    }
-    return this.reservations.verifyDeposit(
-      ctx.userId, ctx.tenantId, uuid(id, 'El apartado'), body.verified,
-    );
-  }
 }
