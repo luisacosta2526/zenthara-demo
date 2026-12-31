@@ -67,22 +67,22 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
 
     await client.query(`SET ROLE ${roleName}`);
     await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
-    await app.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantA]);
+    await client.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantA]);
 
-    const visibleTenants = await app.query('SELECT id FROM tenants ORDER BY id');
+    const visibleTenants = await client.query('SELECT id FROM tenants ORDER BY id');
     assert.deepEqual(visibleTenants.rows.map((row) => row.id), [tenantA]);
 
-    const visibleEvents = await app.query('SELECT id FROM audit_events');
+    const visibleEvents = await client.query('SELECT id FROM audit_events');
     assert.deepEqual(visibleEvents.rows.map((row) => row.id), [eventA]);
 
-    const crossTenantEvents = await app.query(
+    const crossTenantEvents = await client.query(
       'SELECT id FROM audit_events WHERE tenant_id = $1',
       [tenantB],
     );
     assert.equal(crossTenantEvents.rowCount, 0);
 
     await assert.rejects(
-      app.query(
+      client.query(
         `INSERT INTO audit_events (tenant_id, actor_user_id, action, resource_type)
          VALUES ($1, $2, 'test.cross_tenant', 'test')`,
         [tenantB, userA],
@@ -90,21 +90,30 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       (error) => error.code === '42501',
     );
 
+    const blockedUpdate = await client.query(
+      'UPDATE audit_events SET action = $1 WHERE id = $2',
+      ['tampered', eventA],
+    );
+    assert.equal(blockedUpdate.rowCount, 0);
+    const blockedDelete = await client.query('DELETE FROM audit_events WHERE id = $1', [eventA]);
+    assert.equal(blockedDelete.rowCount, 0);
+
+    // Incluso el propietario (que normalmente omite RLS) queda protegido por el trigger.
     await assert.rejects(
-      app.query('UPDATE audit_events SET action = $1 WHERE id = $2', ['tampered', eventA]),
+      admin.query('UPDATE audit_events SET action = $1 WHERE id = $2', ['tampered', eventA]),
       (error) => error.code === '42501',
     );
     await assert.rejects(
-      app.query('DELETE FROM audit_events WHERE id = $1', [eventA]),
+      admin.query('DELETE FROM audit_events WHERE id = $1', [eventA]),
       (error) => error.code === '42501',
     );
 
     await t.test('el usuario B no ve la empresa ni la bitácora de A', async () => {
-      await app.query('SELECT set_config($1, $2, false)', ['app.user_id', userB]);
-      await app.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantB]);
-      const bTenants = await app.query('SELECT id FROM tenants ORDER BY id');
+      await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userB]);
+      await client.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantB]);
+      const bTenants = await client.query('SELECT id FROM tenants ORDER BY id');
       assert.deepEqual(bTenants.rows.map((row) => row.id), [tenantB]);
-      const bEvents = await app.query(
+      const bEvents = await client.query(
         'SELECT id FROM audit_events WHERE tenant_id = $1',
         [tenantA],
       );
