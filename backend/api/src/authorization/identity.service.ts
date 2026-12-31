@@ -385,6 +385,52 @@ export class IdentityService {
     });
   }
 
+  async createEnrollmentChallenge(userId: string): Promise<string | null> {
+    const eligible = await this.database.query<{ id: string }>(
+      `SELECT id FROM app_users
+       WHERE id = $1 AND status = 'active' AND second_factor_enabled = false`,
+      [userId],
+    );
+    if (!eligible.rows[0]) return null;
+    const token = this.crypto.createSessionToken();
+    await this.database.query(
+      `INSERT INTO auth_challenges
+         (user_id, channel, challenge_hash, expires_at)
+       VALUES ($1, 'totp_enrollment', $2, now() + interval '10 minutes')`,
+      [userId, this.crypto.hashSessionToken(token)],
+    );
+    return token;
+  }
+
+  async getEnrollmentChallengeUser(token: string): Promise<{ userId: string } | null> {
+    if (!token || token.length > 128) return null;
+    const result = await this.database.query<{ user_id: string }>(
+      `SELECT user_id
+       FROM auth_challenges
+       WHERE challenge_hash = $1
+         AND channel = 'totp_enrollment'
+         AND consumed_at IS NULL
+         AND expires_at > now()
+         AND failed_attempts < 5`,
+      [this.crypto.hashSessionToken(token)],
+    );
+    return result.rows[0] ? { userId: result.rows[0].user_id } : null;
+  }
+
+  async consumeEnrollmentChallenge(token: string): Promise<boolean> {
+    const result = await this.database.query(
+      `UPDATE auth_challenges
+       SET consumed_at = now()
+       WHERE challenge_hash = $1
+         AND channel = 'totp_enrollment'
+         AND consumed_at IS NULL
+         AND expires_at > now()
+       RETURNING id`,
+      [this.crypto.hashSessionToken(token)],
+    );
+    return result.rowCount === 1;
+  }
+
   async isLoginRateLimited(identifierKey: string): Promise<boolean> {
     const hash = this.crypto.hashSessionToken(identifierKey);
     const result = await this.database.query<{ failed_attempts: number }>(
