@@ -18,6 +18,12 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const tenantA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const tenantB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const eventA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const sellerA = '33333333-3333-4333-8333-333333333333';
+  const developmentA = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const developmentB = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const lotAvailableA = 'f1111111-1111-4111-8111-111111111111';
+  const lotPartnerA = 'f2222222-2222-4222-8222-222222222222';
+  const lotB = 'f3333333-3333-4333-8333-333333333333';
 
   try {
     const migration001 = fs.readFileSync(
@@ -29,13 +35,20 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       'utf8',
     );
 
+    const migration007 = fs.readFileSync(
+      path.resolve(__dirname, '../../database/migrations/007_developments_lots.sql'),
+      'utf8',
+    );
+
     await admin.query(migration001);
     await admin.query(migration006);
+    await admin.query(migration007);
     await admin.query(`DROP ROLE IF EXISTS ${roleName}`);
     await admin.query(`CREATE ROLE ${roleName} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
     await admin.query(`GRANT SELECT ON tenants, app_users, tenant_memberships TO ${roleName}`);
     await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO ${roleName}`);
+    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON developments, lots TO ${roleName}`);
 
     await admin.query(
       `INSERT INTO tenants (id, legal_name, display_name) VALUES
@@ -47,22 +60,40 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     await admin.query(
       `INSERT INTO app_users (id, email, full_name, status) VALUES
        ($1, 'usuario-a@pruebas.invalid', 'Usuario A', 'active'),
-       ($2, 'usuario-b@pruebas.invalid', 'Usuario B', 'active')
+       ($2, 'usuario-b@pruebas.invalid', 'Usuario B', 'active'),
+       ($3, 'vendedor-a@pruebas.invalid', 'Vendedor A', 'active')
        ON CONFLICT (id) DO NOTHING`,
-      [userA, userB],
+      [userA, userB, sellerA],
     );
     await admin.query(
       `INSERT INTO tenant_memberships (tenant_id, user_id, role, status) VALUES
        ($1, $2, 'owner_admin', 'active'),
-       ($3, $4, 'owner_admin', 'active')
+       ($3, $4, 'owner_admin', 'active'),
+       ($1, $5, 'seller', 'active')
        ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-      [tenantA, userA, tenantB, userB],
+      [tenantA, userA, tenantB, userB, sellerA],
     );
     await admin.query(
       `INSERT INTO audit_events (id, tenant_id, actor_user_id, action, resource_type)
        VALUES ($1, $2, $3, 'test.seed', 'test')
        ON CONFLICT (id) DO NOTHING`,
       [eventA, tenantA, userA],
+    );
+
+    await admin.query(
+      `INSERT INTO developments (id, tenant_id, code, name, status) VALUES
+       ($1, $3, 'DES-A', 'Desarrollo A', 'active'),
+       ($2, $4, 'DES-B', 'Desarrollo B', 'active')
+       ON CONFLICT (id) DO NOTHING`,
+      [developmentA, developmentB, tenantA, tenantB],
+    );
+    await admin.query(
+      `INSERT INTO lots (id, tenant_id, development_id, block, lot_number, area_m2, price_mxn, status) VALUES
+       ($1, $3, $5, 'A', '1', 120, 600000, 'available'),
+       ($2, $3, $5, 'A', '2', 120, 610000, 'partner_only'),
+       ($4, $6, $7, 'B', '1', 120, 620000, 'available')
+       ON CONFLICT (id) DO NOTHING`,
+      [lotAvailableA, lotPartnerA, tenantA, lotB, developmentA, tenantB, developmentB],
     );
 
     await client.query(`SET ROLE ${roleName}`);
@@ -82,6 +113,35 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
 
     const visibleEvents = await client.query('SELECT id FROM audit_events');
     assert.deepEqual(visibleEvents.rows.map((row) => row.id), [eventA]);
+
+    const visibleDevelopments = await client.query('SELECT id FROM developments ORDER BY id');
+    assert.deepEqual(visibleDevelopments.rows.map((row) => row.id), [developmentA]);
+    const visibleLots = await client.query('SELECT id FROM lots ORDER BY id');
+    assert.deepEqual(visibleLots.rows.map((row) => row.id).sort(), [lotAvailableA, lotPartnerA].sort());
+    const crossTenantLots = await client.query('SELECT id FROM lots WHERE tenant_id = $1', [tenantB]);
+    assert.equal(crossTenantLots.rowCount, 0);
+
+    await client.query('SELECT set_config($1, $2, false)', ['app.user_id', sellerA]);
+    const sellerDevelopments = await client.query('SELECT id FROM developments');
+    assert.deepEqual(sellerDevelopments.rows.map((row) => row.id), [developmentA]);
+    const sellerLots = await client.query('SELECT id, status FROM lots ORDER BY id');
+    assert.deepEqual(sellerLots.rows, [{ id: lotAvailableA, status: 'available' }]);
+    await assert.rejects(
+      client.query(
+        `INSERT INTO developments (tenant_id, code, name) VALUES ($1, 'NO-AUTORIZADO', 'No autorizado')`,
+        [tenantA],
+      ),
+      (error) => error.code === '42501',
+    );
+    await assert.rejects(
+      client.query(
+        `INSERT INTO lots (tenant_id, development_id, lot_number, area_m2, price_mxn)
+         VALUES ($1, $2, '99', 100, 500000)`,
+        [tenantA, developmentA],
+      ),
+      (error) => error.code === '42501',
+    );
+    await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
 
     const crossTenantEvents = await client.query(
       'SELECT id FROM audit_events WHERE tenant_id = $1',
@@ -132,6 +192,10 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
         [tenantA],
       );
       assert.equal(bEvents.rowCount, 0);
+      const bDevelopments = await client.query('SELECT id FROM developments');
+      assert.deepEqual(bDevelopments.rows.map((row) => row.id), [developmentB]);
+      const bLots = await client.query('SELECT id FROM lots');
+      assert.deepEqual(bLots.rows.map((row) => row.id), [lotB]);
     });
   } finally {
     await client.query('RESET ROLE').catch(() => undefined);
