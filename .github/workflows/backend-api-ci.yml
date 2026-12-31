@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "backend/api/**"
+      - "backend/database/migrations/**"
       - ".github/workflows/backend-api-ci.yml"
   pull_request:
     paths:
       - "backend/api/**"
+      - "backend/database/migrations/**"
       - ".github/workflows/backend-api-ci.yml"
   workflow_dispatch:
 
@@ -17,9 +19,25 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zenthara_test
+          POSTGRES_PASSWORD: zenthara_test
+          POSTGRES_DB: zenthara_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zenthara_test -d zenthara_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: backend/api
+    env:
+      TEST_DATABASE_URL: postgres://zenthara_test:zenthara_test@localhost:5432/zenthara_test
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
@@ -31,5 +49,5 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Revisar tipos
         run: npm run typecheck
-      - name: Ejecutar pruebas automatizadas
+      - name: Ejecutar pruebas automatizadas y RLS en PostgreSQL
         run: npm test
