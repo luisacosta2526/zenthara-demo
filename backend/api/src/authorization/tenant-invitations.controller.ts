@@ -29,7 +29,7 @@ const INVITABLE_ROLES = ['backup_admin', 'secretary', 'seller', 'buyer'] as cons
  */
 @Controller('auth/tenant-invitations')
 @UseGuards(SessionGuard, TenantRoleGuard)
-@RequireTenantRoles('owner_admin')
+@RequireTenantRoles('owner_admin', 'backup_admin')
 export class TenantInvitationsController {
   constructor(
     private readonly identity: IdentityService,
