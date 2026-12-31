@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS buyers (
   development_id uuid,
   seller_user_id uuid,
   primary_name text NOT NULL CHECK (length(trim(primary_name)) BETWEEN 3 AND 160),
-  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'),
+  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^\+[1-9][0-9]{7,14}$'),
   email text,
   beneficiary_name text,
   beneficiary_phone_e164 text,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS buyers (
       OR
       (beneficiary_name IS NOT NULL AND beneficiary_phone_e164 IS NOT NULL
        AND length(trim(beneficiary_name)) BETWEEN 3 AND 160
-       AND beneficiary_phone_e164 ~ '^\\+[1-9][0-9]{7,14}$')
+       AND beneficiary_phone_e164 ~ '^\+[1-9][0-9]{7,14}$')
     ),
   UNIQUE (tenant_id, id)
 );
