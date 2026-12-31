@@ -1,17 +1,19 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
   HttpCode,
   HttpStatus,
   Post,
-  BadRequestException,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { IdentityService } from './identity.service';
 
 /**
- * La aceptación usa un token aleatorio de un solo uso enviado por un canal
- * privado. No crea sesiones: la persona debe iniciar sesión y configurar MFA.
+ * Acepta un token aleatorio de un solo uso enviado por un canal privado.
+ * No crea sesiones: la persona debe iniciar sesión y configurar MFA.
  */
 @Controller('auth/invitations')
 export class InvitationsController {
@@ -19,12 +21,13 @@ export class InvitationsController {
 
   @Post('accept')
   @HttpCode(HttpStatus.OK)
-  async accept(@Body() body: Record<string, unknown>) {
+  async accept(
+    @Req() request: Request,
+    @Body() body: Record<string, unknown>,
+  ) {
     const configuredOrigin = process.env.APP_ORIGIN;
-    // La API debe validar el origen del navegador también en este endpoint
-    // público para evitar solicitudes cross-site.
-    if (!configuredOrigin) {
-      throw new ForbiddenException('El servicio no está configurado.');
+    if (!configuredOrigin || request.headers.origin !== configuredOrigin) {
+      throw new ForbiddenException('Origen no permitido.');
     }
 
     const token = typeof body?.token === 'string' ? body.token : '';
