@@ -24,6 +24,8 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const lotAvailableA = 'f1111111-1111-4111-8111-111111111111';
   const lotPartnerA = 'f2222222-2222-4222-8222-222222222222';
   const lotB = 'f3333333-3333-4333-8333-333333333333';
+  const buyerA = 'a1111111-1111-4111-8111-111111111111';
+  const buyerB = 'a2222222-2222-4222-8222-222222222222';
 
   try {
     const migration001 = fs.readFileSync(
@@ -39,16 +41,21 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       path.resolve(__dirname, '../../database/migrations/007_developments_lots.sql'),
       'utf8',
     );
+    const migration008 = fs.readFileSync(
+      path.resolve(__dirname, '../../database/migrations/008_buyers.sql'),
+      'utf8',
+    );
 
     await admin.query(migration001);
     await admin.query(migration006);
     await admin.query(migration007);
+    await admin.query(migration008);
     await admin.query(`DROP ROLE IF EXISTS ${roleName}`);
     await admin.query(`CREATE ROLE ${roleName} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
     await admin.query(`GRANT SELECT ON tenants, app_users, tenant_memberships TO ${roleName}`);
     await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO ${roleName}`);
-    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON developments, lots TO ${roleName}`);
+    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON developments, lots, buyers TO ${roleName}`);
 
     await admin.query(
       `INSERT INTO tenants (id, legal_name, display_name) VALUES
@@ -95,6 +102,15 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
        ON CONFLICT (id) DO NOTHING`,
       [lotAvailableA, lotPartnerA, tenantA, lotB, developmentA, tenantB, developmentB],
     );
+    await admin.query(
+      `INSERT INTO buyers
+        (id, tenant_id, development_id, seller_user_id, primary_name, phone_e164)
+       VALUES
+        ($1, $3, $5, $6, 'Comprador Empresa A', '+523312345601'),
+        ($2, $4, $7, NULL, 'Comprador Empresa B', '+523312345602')
+       ON CONFLICT (id) DO NOTHING`,
+      [buyerA, buyerB, tenantA, tenantB, developmentA, sellerA, developmentB],
+    );
 
     await client.query(`SET ROLE ${roleName}`);
     await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
@@ -118,6 +134,11 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     assert.deepEqual(visibleDevelopments.rows.map((row) => row.id), [developmentA]);
     const visibleLots = await client.query('SELECT id FROM lots ORDER BY id');
     assert.deepEqual(visibleLots.rows.map((row) => row.id).sort(), [lotAvailableA, lotPartnerA].sort());
+    const visibleBuyers = await client.query('SELECT id FROM buyers ORDER BY id');
+    assert.deepEqual(visibleBuyers.rows.map((row) => row.id), [buyerA]);
+    const crossTenantBuyers = await client.query('SELECT id FROM buyers WHERE tenant_id = $1', [tenantB]);
+    assert.equal(crossTenantBuyers.rowCount, 0);
+
     const crossTenantLots = await client.query('SELECT id FROM lots WHERE tenant_id = $1', [tenantB]);
     assert.equal(crossTenantLots.rowCount, 0);
 
@@ -126,6 +147,8 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     assert.deepEqual(sellerDevelopments.rows.map((row) => row.id), [developmentA]);
     const sellerLots = await client.query('SELECT id, status FROM lots ORDER BY id');
     assert.deepEqual(sellerLots.rows, [{ id: lotAvailableA, status: 'available' }]);
+    const sellerBuyers = await client.query('SELECT id FROM buyers ORDER BY id');
+    assert.deepEqual(sellerBuyers.rows.map((row) => row.id), [buyerA]);
     await assert.rejects(
       client.query(
         `INSERT INTO developments (tenant_id, code, name) VALUES ($1, 'NO-AUTORIZADO', 'No autorizado')`,
@@ -196,6 +219,8 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       assert.deepEqual(bDevelopments.rows.map((row) => row.id), [developmentB]);
       const bLots = await client.query('SELECT id FROM lots');
       assert.deepEqual(bLots.rows.map((row) => row.id), [lotB]);
+      const bBuyers = await client.query('SELECT id FROM buyers');
+      assert.deepEqual(bBuyers.rows.map((row) => row.id), [buyerB]);
     });
   } finally {
     await client.query('RESET ROLE').catch(() => undefined);
