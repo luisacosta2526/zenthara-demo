@@ -18,10 +18,11 @@ Registrar cobros de compradores en MXN, conservar evidencia, aplicar validacione
 
 ## Primera API implementada en la rama de demostración
 - `GET /api/payments`: lista pagos visibles para el rol y empresa activos; vendedor solo ve pagos de compradores asignados.
-- `POST /api/payments`: owner_admin, backup_admin y secretary pueden capturar efectivo o transferencia. Efectivo queda validado por quien confirma recepción; transferencia queda pendiente.
+- `POST /api/payments`: owner_admin, backup_admin y secretary pueden capturar efectivo o transferencia. Efectivo queda validado por quien confirma recepción; transferencia queda pendiente. Requiere `idempotencyKey` UUID para que los reintentos no dupliquen cobros.
 - `POST /api/payments/:id/transfer-decision`: solo owner_admin y backup_admin pueden validar o rechazar transferencias pendientes.
 - Los pagos parciales vinculados a un apartado se suman únicamente cuando están validados. Al cubrir el enganche requerido, PostgreSQL cambia el estado del enganche a verificado mediante trigger.
 - La política RLS de inserción impide registrar una transferencia directamente como validada, incluso si se intenta omitir la API.
+- La clave de idempotencia es única por empresa; reutilizarla con datos diferentes genera conflicto. Los campos originales del pago son inmutables y solo se permiten transiciones de estado explícitas.
 - La migración 010 y los endpoints son código de demostración sujeto a pruebas automatizadas; no se han ejecutado en una base de datos productiva.
 
 ## Estados propuestos
