@@ -45,9 +45,9 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       [tenantA, tenantB],
     );
     await admin.query(
-      `INSERT INTO app_users (id, full_name, status) VALUES
-       ($1, 'Usuario A', 'active'),
-       ($2, 'Usuario B', 'active')
+      `INSERT INTO app_users (id, email, full_name, status) VALUES
+       ($1, 'usuario-a@pruebas.invalid', 'Usuario A', 'active'),
+       ($2, 'usuario-b@pruebas.invalid', 'Usuario B', 'active')
        ON CONFLICT (id) DO NOTHING`,
       [userA, userB],
     );
