@@ -132,6 +132,13 @@ FOR INSERT WITH CHECK (
       AND m.status = 'active'
       AND m.role IN ('owner_admin', 'backup_admin', 'secretary')
   )
+  AND (
+    (method = 'cash' AND status = 'validated'
+      AND validated_by = zenthara_current_user_id() AND validated_at IS NOT NULL)
+    OR
+    (method = 'bank_transfer' AND status = 'pending_validation'
+      AND validated_by IS NULL AND validated_at IS NULL)
+  )
 );
 
 DROP POLICY IF EXISTS payments_admin_update ON payments;
