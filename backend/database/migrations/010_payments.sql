@@ -103,7 +103,7 @@ FOR EACH ROW EXECUTE FUNCTION zenthara_apply_validated_reservation_deposit();
 CREATE OR REPLACE FUNCTION zenthara_guard_payment_updates()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
   IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
      OR NEW.buyer_id IS DISTINCT FROM OLD.buyer_id
@@ -127,7 +127,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trg_guard_payment_updates ON payments;
 CREATE TRIGGER trg_guard_payment_updates
