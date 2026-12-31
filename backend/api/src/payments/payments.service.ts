@@ -99,6 +99,24 @@ export class PaymentsService {
         if (reservation.rowCount !== 1 || reservation.rows[0].buyer_id !== buyerId) {
           throw new NotFoundException('No se encontró el apartado de este comprador.');
         }
+        const concurrentRetry = await client.query(
+          `SELECT id, buyer_id, reservation_id, amount_mxn, method, reference,
+                  status, created_at
+           FROM payments
+           WHERE tenant_id = $1 AND idempotency_key = $2`,
+          [tenantId, idempotencyKey],
+        );
+        if (concurrentRetry.rowCount === 1) {
+          const prior = concurrentRetry.rows[0];
+          if (prior.buyer_id !== buyerId ||
+              prior.reservation_id !== reservationId ||
+              Number(prior.amount_mxn) !== amountMxn ||
+              prior.method !== method ||
+              prior.reference !== (reference ?? null)) {
+            throw new ConflictException('La clave de operación ya se utilizó para otro cobro.');
+          }
+          return prior;
+        }
         if (!['active', 'extension_requested'].includes(reservation.rows[0].status) ||
             reservation.rows[0].deposit_status === 'verified') {
           throw new ConflictException('El apartado no admite nuevos pagos de enganche.');
