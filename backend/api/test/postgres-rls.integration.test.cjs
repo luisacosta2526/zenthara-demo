@@ -1,0 +1,118 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Pool } = require('pg');
+
+const enabled = Boolean(process.env.TEST_DATABASE_URL);
+
+test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', {
+  skip: !enabled,
+}, async (t) => {
+  const admin = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const app = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const roleName = 'zenthara_rls_test';
+  const userA = '11111111-1111-4111-8111-111111111111';
+  const userB = '22222222-2222-4222-8222-222222222222';
+  const tenantA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const tenantB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const eventA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+  try {
+    const migration001 = fs.readFileSync(
+      path.resolve(__dirname, '../../database/migrations/001_identity_multitenant.sql'),
+      'utf8',
+    );
+    const migration006 = fs.readFileSync(
+      path.resolve(__dirname, '../../database/migrations/006_audit_integrity.sql'),
+      'utf8',
+    );
+
+    await admin.query(migration001);
+    await admin.query(migration006);
+    await admin.query(`DROP ROLE IF EXISTS ${roleName}`);
+    await admin.query(`CREATE ROLE ${roleName} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+    await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
+    await admin.query(`GRANT SELECT ON tenants, tenant_memberships TO ${roleName}`);
+    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO ${roleName}`);
+
+    await admin.query(
+      `INSERT INTO tenants (id, legal_name, display_name) VALUES
+       ($1, 'Empresa A SA', 'Empresa A'),
+       ($2, 'Empresa B SA', 'Empresa B')
+       ON CONFLICT (id) DO NOTHING`,
+      [tenantA, tenantB],
+    );
+    await admin.query(
+      `INSERT INTO app_users (id, full_name, status) VALUES
+       ($1, 'Usuario A', 'active'),
+       ($2, 'Usuario B', 'active')
+       ON CONFLICT (id) DO NOTHING`,
+      [userA, userB],
+    );
+    await admin.query(
+      `INSERT INTO tenant_memberships (tenant_id, user_id, role, status) VALUES
+       ($1, $2, 'owner_admin', 'active'),
+       ($3, $4, 'owner_admin', 'active')
+       ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+      [tenantA, userA, tenantB, userB],
+    );
+    await admin.query(
+      `INSERT INTO audit_events (id, tenant_id, actor_user_id, action, resource_type)
+       VALUES ($1, $2, $3, 'test.seed', 'test')
+       ON CONFLICT (id) DO NOTHING`,
+      [eventA, tenantA, userA],
+    );
+
+    await app.query(`SET ROLE ${roleName}`);
+    await app.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
+    await app.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantA]);
+
+    const visibleTenants = await app.query('SELECT id FROM tenants ORDER BY id');
+    assert.deepEqual(visibleTenants.rows.map((row) => row.id), [tenantA]);
+
+    const visibleEvents = await app.query('SELECT id FROM audit_events');
+    assert.deepEqual(visibleEvents.rows.map((row) => row.id), [eventA]);
+
+    const crossTenantEvents = await app.query(
+      'SELECT id FROM audit_events WHERE tenant_id = $1',
+      [tenantB],
+    );
+    assert.equal(crossTenantEvents.rowCount, 0);
+
+    await assert.rejects(
+      app.query(
+        `INSERT INTO audit_events (tenant_id, actor_user_id, action, resource_type)
+         VALUES ($1, $2, 'test.cross_tenant', 'test')`,
+        [tenantB, userA],
+      ),
+      (error) => error.code === '42501',
+    );
+
+    await assert.rejects(
+      app.query('UPDATE audit_events SET action = $1 WHERE id = $2', ['tampered', eventA]),
+      (error) => error.code === '42501',
+    );
+    await assert.rejects(
+      app.query('DELETE FROM audit_events WHERE id = $1', [eventA]),
+      (error) => error.code === '42501',
+    );
+
+    await t.test('el usuario B no ve la empresa ni la bitácora de A', async () => {
+      await app.query('SELECT set_config($1, $2, false)', ['app.user_id', userB]);
+      await app.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantB]);
+      const bTenants = await app.query('SELECT id FROM tenants ORDER BY id');
+      assert.deepEqual(bTenants.rows.map((row) => row.id), [tenantB]);
+      const bEvents = await app.query(
+        'SELECT id FROM audit_events WHERE tenant_id = $1',
+        [tenantA],
+      );
+      assert.equal(bEvents.rowCount, 0);
+    });
+  } finally {
+    await app.query('RESET ROLE').catch(() => undefined);
+    await app.end();
+    await admin.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => undefined);
+    await admin.end();
+  }
+});
