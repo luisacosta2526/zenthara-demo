@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS payments (
   buyer_id uuid NOT NULL,
   development_id uuid,
   reservation_id uuid,
+  idempotency_key uuid NOT NULL,
   amount_mxn numeric(14,2) NOT NULL CHECK (amount_mxn > 0),
   method text NOT NULL CHECK (method IN ('cash', 'bank_transfer')),
   status text NOT NULL CHECK (status IN ('pending_validation', 'validated', 'rejected', 'reversed')),
@@ -36,7 +37,8 @@ CREATE TABLE IF NOT EXISTS payments (
   CONSTRAINT payments_transfer_reference_check CHECK (
     method <> 'bank_transfer' OR reference IS NOT NULL
   ),
-  UNIQUE (tenant_id, id)
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, idempotency_key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_payments_tenant_created
