@@ -1,5 +1,9 @@
-import { Injectable, OnApplicationShutdown } from '@nestjs/common';
-import { Pool } from 'pg';
+import {
+  Injectable,
+  OnApplicationShutdown,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Pool, QueryResult, QueryResultRow } from 'pg';
 
 @Injectable()
 export class DatabaseService implements OnApplicationShutdown {
@@ -22,6 +26,16 @@ export class DatabaseService implements OnApplicationShutdown {
 
   isConfigured(): boolean {
     return Boolean(this.pool);
+  }
+
+  async query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    values: unknown[] = [],
+  ): Promise<QueryResult<T>> {
+    if (!this.pool) {
+      throw new ServiceUnavailableException('La base de datos no está configurada.');
+    }
+    return this.pool.query<T>(text, values);
   }
 
   async checkConnection(): Promise<boolean> {
