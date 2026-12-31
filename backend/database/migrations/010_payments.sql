@@ -59,7 +59,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 DECLARE
   required_deposit numeric(14,2);
   captured_total numeric(14,2);
@@ -93,7 +93,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION zenthara_guard_reservation_payment_amount() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_guard_reservation_payment_amount ON payments;
