@@ -71,7 +71,11 @@ CREATE TABLE IF NOT EXISTS reservation_extension_requests (
   UNIQUE (tenant_id, id)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_one_pending_extension_per_reservation\n  ON reservation_extension_requests(tenant_id, reservation_id)\n  WHERE status = 'pending';\n\nCREATE INDEX IF NOT EXISTS idx_extension_requests_pending
+CREATE UNIQUE INDEX IF NOT EXISTS uq_one_pending_extension_per_reservation
+  ON reservation_extension_requests(tenant_id, reservation_id)
+  WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_extension_requests_pending
   ON reservation_extension_requests(tenant_id, created_at DESC)
   WHERE status = 'pending';
 
