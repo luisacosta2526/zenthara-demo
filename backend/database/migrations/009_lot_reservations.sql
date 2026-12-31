@@ -122,7 +122,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 BEGIN
   UPDATE lot_reservations
      SET status = 'extension_requested', updated_at = now()
@@ -135,14 +135,14 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION zenthara_clear_extension_requested()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 BEGIN
   UPDATE lot_reservations
      SET status = 'active', updated_at = now()
@@ -151,7 +151,7 @@ BEGIN
      AND status = 'extension_requested';
   RETURN NEW;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION zenthara_mark_extension_requested() FROM PUBLIC;
 REVOKE ALL ON FUNCTION zenthara_clear_extension_requested() FROM PUBLIC;
@@ -174,7 +174,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 BEGIN
   IF NEW.status IN ('active', 'extension_requested') THEN
     UPDATE lots SET status = 'reserved', updated_at = now()
@@ -198,7 +198,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION zenthara_lot_effective_status(
   p_tenant_id uuid, p_lot_id uuid, p_current_status text
@@ -208,7 +208,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 BEGIN
   IF p_tenant_id IS DISTINCT FROM zenthara_current_tenant_id() THEN
     RETURN p_current_status;
@@ -223,7 +223,7 @@ BEGIN
   END IF;
   RETURN p_current_status;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION zenthara_sync_lot_reservation_status() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION zenthara_lot_effective_status(uuid, uuid, text) TO PUBLIC;
