@@ -33,20 +33,20 @@ test('membership lookup scopes the request to authenticated user and selected te
   const membership = await service.findActiveMembership(userA, tenantA);
 
   assert.deepEqual(membership, { tenantId: tenantA, role: 'owner_admin' });
-  assert.match(db.calls[1].sql, /set_config\('app\.user_id'/);
-  assert.match(db.calls[1].sql, /set_config\('app\.tenant_id'/);
-  assert.match(db.calls[2].sql, /m\.user_id = \$1/);
-  assert.match(db.calls[2].sql, /m\.tenant_id = \$2/);
-  assert.deepEqual(db.calls[2].params, [userA, tenantA]);
+  assert.match(db.calls[0].sql, /set_config\('app\.user_id'/);
+  assert.match(db.calls[0].sql, /set_config\('app\.tenant_id'/);
+  assert.match(db.calls[1].sql, /m\.user_id = \$1/);
+  assert.match(db.calls[1].sql, /m\.tenant_id = \$2/);
+  assert.deepEqual(db.calls[1].params, [userA, tenantA]);
 });
 
 test('membership lookup denies a tenant with no active membership', async () => {
   const db = databaseWith([{ rows: [] }]);
   const service = new TenantAccessService(db);
   assert.equal(await service.findActiveMembership(userA, tenantB), null);
-  assert.match(db.calls[1].sql, /set_config\('app\.tenant_id'/);
+  assert.match(db.calls[0].sql, /set_config\('app\.tenant_id'/);
+  assert.deepEqual(db.calls[0].params, [userA, tenantB]);
   assert.deepEqual(db.calls[1].params, [userA, tenantB]);
-  assert.deepEqual(db.calls[2].params, [userA, tenantB]);
 });
 
 test('membership lookup rejects an unknown role instead of granting access', async () => {
@@ -75,10 +75,10 @@ test('audit query is bound to the authenticated tenant and paginated', async () 
 
   assert.equal(events.length, 1);
   assert.equal(events[0].createdAt, createdAt.toISOString());
-  assert.deepEqual(db.calls[1].params, [userA, tenantA]);
-  assert.match(db.calls[2].sql, /WHERE tenant_id = \$1/);
-  assert.match(db.calls[2].sql, /LIMIT \$3/);
-  assert.deepEqual(db.calls[2].params, [tenantA, null, 25]);
+  assert.deepEqual(db.calls[0].params, [userA, tenantA]);
+  assert.match(db.calls[1].sql, /WHERE tenant_id = \$1/);
+  assert.match(db.calls[1].sql, /LIMIT \$3/);
+  assert.deepEqual(db.calls[1].params, [tenantA, null, 25]);
 });
 
 test('audit query never substitutes a caller-controlled tenant into SQL text', async () => {
@@ -86,6 +86,6 @@ test('audit query never substitutes a caller-controlled tenant into SQL text', a
   const service = new AuditService(db);
   await service.listTenantEvents(userA, tenantB, 10, '2026-12-30T00:00:00.000Z');
 
-  assert.equal(db.calls[2].sql.includes(tenantB), false);
-  assert.deepEqual(db.calls[2].params, [tenantB, '2026-12-30T00:00:00.000Z', 10]);
+  assert.equal(db.calls[1].sql.includes(tenantB), false);
+  assert.deepEqual(db.calls[1].params, [tenantB, '2026-12-30T00:00:00.000Z', 10]);
 });
