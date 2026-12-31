@@ -92,7 +92,7 @@ export class RealEstateService {
          FROM lots
          WHERE tenant_id = $1
            AND ($2::uuid IS NULL OR development_id = $2::uuid)
-         ORDER BY development_id, block, lot_number`,
+         ORDER BY l.development_id, l.block, l.lot_number`,
         [tenantId, developmentId ?? null],
       );
       return result.rows.map((row) => ({
