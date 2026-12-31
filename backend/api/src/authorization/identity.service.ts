@@ -417,6 +417,18 @@ export class IdentityService {
     return result.rows[0] ? { userId: result.rows[0].user_id } : null;
   }
 
+  async recordEnrollmentFailure(token: string): Promise<void> {
+    if (!token || token.length > 128) return;
+    await this.database.query(
+      `UPDATE auth_challenges
+       SET failed_attempts = failed_attempts + 1
+       WHERE challenge_hash = $1
+         AND channel = 'totp_enrollment'
+         AND consumed_at IS NULL`,
+      [this.crypto.hashSessionToken(token)],
+    );
+  }
+
   async consumeEnrollmentChallenge(token: string): Promise<boolean> {
     const result = await this.database.query(
       `UPDATE auth_challenges
