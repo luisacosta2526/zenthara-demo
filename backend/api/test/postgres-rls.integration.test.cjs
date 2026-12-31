@@ -137,9 +137,9 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     );
     await admin.query(
       `INSERT INTO payments
-        (id, tenant_id, buyer_id, development_id, amount_mxn, method, status,
+        (id, tenant_id, buyer_id, development_id, idempotency_key, amount_mxn, method, status,
          captured_by, validated_by, validated_at)
-       VALUES ($1, $2, $3, $4, 2500, 'cash', 'validated', $5, $5, now())
+       VALUES ($1, $2, $3, $4, $1, 2500, 'cash', 'validated', $5, $5, now())
        ON CONFLICT (id) DO NOTHING`,
       [paymentB, tenantB, buyerB, developmentB, userB],
     );
@@ -247,18 +247,18 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
 
     const cashPayment = await client.query(
       `INSERT INTO payments
-        (id, tenant_id, buyer_id, development_id, reservation_id, amount_mxn,
-         method, status, captured_by, validated_by, validated_at)
-       VALUES ($1, $2, $3, $4, $5, 4000, 'cash', 'validated', $6, $6, now())
+        (id, tenant_id, buyer_id, development_id, reservation_id, idempotency_key,
+         amount_mxn, method, status, captured_by, validated_by, validated_at)
+       VALUES ($1, $2, $3, $4, $5, $1, 4000, 'cash', 'validated', $6, $6, now())
        RETURNING id, status`,
       [paymentCashA, tenantA, buyerA, developmentA, reservationA, userA],
     );
     assert.equal(cashPayment.rows[0].status, 'validated');
     const transferPayment = await client.query(
       `INSERT INTO payments
-        (id, tenant_id, buyer_id, development_id, reservation_id, amount_mxn,
-         method, status, reference, captured_by)
-       VALUES ($1, $2, $3, $4, $5, 6000, 'bank_transfer', 'pending_validation',
+        (id, tenant_id, buyer_id, development_id, reservation_id, idempotency_key,
+         amount_mxn, method, status, reference, captured_by)
+       VALUES ($1, $2, $3, $4, $5, $1, 6000, 'bank_transfer', 'pending_validation',
                'REF-PRUEBA-001', $6)
        RETURNING id, status`,
       [paymentTransferA, tenantA, buyerA, developmentA, reservationA, userA],
