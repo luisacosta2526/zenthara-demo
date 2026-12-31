@@ -6,7 +6,7 @@
 - Crear el apartado no requiere aprobación administrativa previa.
 - El lote queda retenido durante la vigencia mientras se verifica el enganche.
 - El apartado registra el enganche como pendiente; crear un apartado NO significa que el dinero se recibió ni que el pago quedó validado.
-- La secretaría puede capturar información del pago; solo administración valida transferencias.
+- La secretaría puede capturar efectivo (confirmando su recepción) y transferencias; solo administración valida transferencias. El apartado solo marca el enganche verificado cuando los pagos validados alcanzan el importe requerido.
 - El vendedor o la secretaría pueden solicitar prórroga; administración (owner_admin o backup_admin) decide.
 - El sistema no debe permitir dos apartados vigentes del mismo lote.
 
@@ -27,8 +27,8 @@
 
 ## Límites actuales
 - La migración 009 es un borrador de esquema, no está aplicada a producción.
-- La API ya incluye consulta/creación de apartados, solicitud y decisión de prórrogas y decisión administrativa del enganche. La bitácora registra creación, solicitud y decisión de prórroga y verificación/rechazo del enganche.
-- La decisión de enganche aún no está vinculada a un registro de pago/recibo ni a conciliación bancaria; no debe usarse para acreditar dinero real hasta integrar el módulo de pagos.
+- La API incluye consulta/creación de apartados y solicitud/decisión de prórrogas. La validación manual de enganche se retiró para evitar marcarlo pagado sin un cobro registrado.
+- La migración 010 y la API inicial de pagos registran efectivo y transferencias; los pagos parciales validados se acumulan y el enganche se verifica al cubrir el importe. Aún no hay recibos definitivos, conciliación bancaria ni base productiva.
 - La prueba de concurrencia con dos solicitudes simultáneas está incorporada a CI y debe quedar aprobada antes de considerar cerrado el módulo.
 - La expiración automática se activa cuando se intenta crear otro apartado para el mismo lote; se debe agregar además un proceso periódico antes de producción.
 - No se deben registrar datos reales ni recibir dinero mediante este borrador.
