@@ -162,7 +162,8 @@ export class PaymentsService {
         if (existing.rowCount !== 1 || existing.rows[0].buyer_id !== buyerId ||
             existing.rows[0].reservation_id !== (reservationId ?? null) ||
             Number(existing.rows[0].amount_mxn) !== amountMxn ||
-            existing.rows[0].method !== method) {
+            existing.rows[0].method !== method ||
+            existing.rows[0].reference !== (reference ?? null)) {
           throw new ConflictException('La clave de operación ya se utilizó para otro cobro.');
         }
         return existing.rows[0];
