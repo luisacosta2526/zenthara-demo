@@ -11,6 +11,7 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
 }, async (t) => {
   const admin = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const app = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const client = await app.connect();
   const roleName = 'zenthara_rls_test';
   const userA = '11111111-1111-4111-8111-111111111111';
   const userB = '22222222-2222-4222-8222-222222222222';
@@ -64,8 +65,8 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       [eventA, tenantA, userA],
     );
 
-    await app.query(`SET ROLE ${roleName}`);
-    await app.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
+    await client.query(`SET ROLE ${roleName}`);
+    await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
     await app.query('SELECT set_config($1, $2, false)', ['app.tenant_id', tenantA]);
 
     const visibleTenants = await app.query('SELECT id FROM tenants ORDER BY id');
@@ -110,8 +111,11 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       assert.equal(bEvents.rowCount, 0);
     });
   } finally {
-    await app.query('RESET ROLE').catch(() => undefined);
+    await client.query('RESET ROLE').catch(() => undefined);
+    client.release();
     await app.end();
+    await admin.query(`REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${roleName}`).catch(() => undefined);
+    await admin.query(`REVOKE USAGE ON SCHEMA public FROM ${roleName}`).catch(() => undefined);
     await admin.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => undefined);
     await admin.end();
   }
