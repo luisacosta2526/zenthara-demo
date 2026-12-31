@@ -73,6 +73,7 @@ export class PaymentsController {
       body.method,
       typeof body.reference === 'string' ? body.reference.trim() : undefined,
       uuid(body?.reservationId, 'El apartado', true),
+      uuid(body?.idempotencyKey, 'La clave de operación')!,
     );
   }
 
