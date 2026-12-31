@@ -16,7 +16,9 @@
 - `lot_reservations`: comprador titular, lote, vendedor, enganche requerido, estado del enganche, vigencia y estado del apartado.
 - `reservation_extension_requests`: solicitud justificada, días solicitados y decisión administrativa.
 - Índice único parcial: una sola reserva activa o con prórroga pendiente por lote.
-- Trigger transaccional: bloquea la fila del lote y expira apartados vencidos antes de aceptar otro, con el índice único como segunda protección frente a concurrencia.
+- Trigger transaccional: bloquea la fila del lote y expira apartados vencidos sin enganche verificado antes de aceptar otro, con el índice único como segunda protección frente a concurrencia.
+- Triggers de sincronización: el lote pasa a reservado al crear el apartado; vuelve a disponible al expirar/cancelarse si no hay otro apartado abierto; pasa a vendido al convertirse en contrato.
+- La consulta de inventario calcula el estado efectivo con una función limitada a la empresa activa, para que vendedores no vean detalles de apartados ajenos y tampoco crean que un lote está libre.
 
 ## Estados
 - Apartado: `active`, `extension_requested`, `expired`, `cancelled`, `converted`.
@@ -25,6 +27,8 @@
 
 ## Límites actuales
 - La migración 009 es un borrador de esquema, no está aplicada a producción.
-- Aún falta conectar endpoints de API, bitácora de cada decisión, validación administrativa del enganche, conciliación bancaria, notificaciones y pruebas de concurrencia con dos solicitudes simultáneas.
+- La API ya incluye consulta/creación de apartados, solicitud y decisión de prórrogas y decisión administrativa del enganche. La bitácora registra creación, solicitud y decisión de prórroga y verificación/rechazo del enganche.
+- La decisión de enganche aún no está vinculada a un registro de pago/recibo ni a conciliación bancaria; no debe usarse para acreditar dinero real hasta integrar el módulo de pagos.
+- La prueba de concurrencia con dos solicitudes simultáneas está incorporada a CI y debe quedar aprobada antes de considerar cerrado el módulo.
 - La expiración automática se activa cuando se intenta crear otro apartado para el mismo lote; se debe agregar además un proceso periódico antes de producción.
 - No se deben registrar datos reales ni recibir dinero mediante este borrador.
