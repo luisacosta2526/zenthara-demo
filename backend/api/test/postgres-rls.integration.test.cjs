@@ -19,6 +19,7 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
   const tenantB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const eventA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   const sellerA = '33333333-3333-4333-8333-333333333333';
+  const secretaryA = '44444444-4444-4444-8444-444444444444';
   const developmentA = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const developmentB = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
   const lotAvailableA = 'f1111111-1111-4111-8111-111111111111';
@@ -84,17 +85,19 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
       `INSERT INTO app_users (id, email, full_name, status) VALUES
        ($1, 'usuario-a@pruebas.invalid', 'Usuario A', 'active'),
        ($2, 'usuario-b@pruebas.invalid', 'Usuario B', 'active'),
-       ($3, 'vendedor-a@pruebas.invalid', 'Vendedor A', 'active')
+       ($3, 'vendedor-a@pruebas.invalid', 'Vendedor A', 'active'),
+       ($4, 'secretaria-a@pruebas.invalid', 'Secretaria A', 'active')
        ON CONFLICT (id) DO NOTHING`,
-      [userA, userB, sellerA],
+      [userA, userB, sellerA, secretaryA],
     );
     await admin.query(
       `INSERT INTO tenant_memberships (tenant_id, user_id, role, status) VALUES
        ($1, $2, 'owner_admin', 'active'),
        ($3, $4, 'owner_admin', 'active'),
-       ($1, $5, 'seller', 'active')
+       ($1, $5, 'seller', 'active'),
+       ($1, $6, 'secretary', 'active')
        ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-      [tenantA, userA, tenantB, userB, sellerA],
+      [tenantA, userA, tenantB, userB, sellerA, secretaryA],
     );
     await admin.query(
       `INSERT INTO audit_events (id, tenant_id, actor_user_id, action, resource_type)
@@ -245,13 +248,14 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
     );
     assert.equal(resolvedExtensionReservation.rows[0].status, 'active');
 
+    await client.query('SELECT set_config($1, $2, false)', ['app.user_id', secretaryA]);
     const cashPayment = await client.query(
       `INSERT INTO payments
         (id, tenant_id, buyer_id, development_id, reservation_id, idempotency_key,
          amount_mxn, method, status, captured_by, validated_by, validated_at)
        VALUES ($1, $2, $3, $4, $5, $1, 4000, 'cash', 'validated', $6, $6, now())
        RETURNING id, status`,
-      [paymentCashA, tenantA, buyerA, developmentA, reservationA, userA],
+      [paymentCashA, tenantA, buyerA, developmentA, reservationA, secretaryA],
     );
     assert.equal(cashPayment.rows[0].status, 'validated');
     const transferPayment = await client.query(
@@ -261,9 +265,17 @@ test('PostgreSQL RLS impide el cruce entre empresas con un rol de aplicación', 
        VALUES ($1, $2, $3, $4, $5, $1, 6000, 'bank_transfer', 'pending_validation',
                'REF-PRUEBA-001', $6)
        RETURNING id, status`,
-      [paymentTransferA, tenantA, buyerA, developmentA, reservationA, userA],
+      [paymentTransferA, tenantA, buyerA, developmentA, reservationA, secretaryA],
     );
     assert.equal(transferPayment.rows[0].status, 'pending_validation');
+    const secretaryCannotValidateTransfer = await client.query(
+      `UPDATE payments
+       SET status = 'validated', validated_by = $1, validated_at = now()
+       WHERE id = $2`,
+      [secretaryA, paymentTransferA],
+    );
+    assert.equal(secretaryCannotValidateTransfer.rowCount, 0);
+    await client.query('SELECT set_config($1, $2, false)', ['app.user_id', userA]);
     const pendingDeposit = await client.query(
       'SELECT deposit_status FROM lot_reservations WHERE id = $1',
       [reservationA],
