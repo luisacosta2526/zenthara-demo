@@ -6,6 +6,7 @@ import {
   createHmac,
   randomBytes,
   createHash,
+  timingSafeEqual,
 } from 'node:crypto';
 
 const TOTP_PERIOD_SECONDS = 30;
@@ -68,8 +69,8 @@ export class AuthCryptoService {
   }
 
   /**
-   * Comprueba TOTP y devuelve el contador temporal aceptado.
-   * El llamador DEBE persistirlo atómicamente y rechazar contadores <= last_totp_step.
+   * Devuelve el contador TOTP aceptado. El servicio de identidad debe
+   * actualizar last_totp_step atómicamente para impedir su reutilización.
    */
   verifyTotp(secret: string, code: string, nowMs = Date.now()): number | null {
     if (!/^\d{6}$/.test(code)) return null;
@@ -77,9 +78,12 @@ export class AuthCryptoService {
 
     for (const step of [currentStep, currentStep - 1, currentStep + 1]) {
       const expected = this.createTotpCode(secret, step);
-      const a = Buffer.from(expected);
-      const b = Buffer.from(code);
-      if (a.length === b.length && require('node:crypto').timingSafeEqual(a, b)) {
+      const expectedBuffer = Buffer.from(expected);
+      const suppliedBuffer = Buffer.from(code);
+      if (
+        expectedBuffer.length === suppliedBuffer.length &&
+        timingSafeEqual(expectedBuffer, suppliedBuffer)
+      ) {
         return step;
       }
     }
