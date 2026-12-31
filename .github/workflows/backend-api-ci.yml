@@ -31,5 +31,5 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Revisar tipos
         run: npm run typecheck
-      - name: Compilar API
-        run: npm run build
+      - name: Ejecutar pruebas automatizadas
+        run: npm test
