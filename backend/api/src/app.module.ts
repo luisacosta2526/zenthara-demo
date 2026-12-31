@@ -4,8 +4,9 @@ import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { BuyersModule } from './buyers/buyers.module';
 import { RealEstateModule } from './real-estate/real-estate.module';
+import { ReservationsModule } from './reservations/reservations.module';
 
 @Module({
-  imports: [AuthorizationModule, DatabaseModule, HealthModule, RealEstateModule, BuyersModule],
+  imports: [AuthorizationModule, DatabaseModule, HealthModule, RealEstateModule, BuyersModule, ReservationsModule],
 })
 export class AppModule {}
