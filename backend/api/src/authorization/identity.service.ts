@@ -225,6 +225,12 @@ export class IdentityService {
     const tokenHash = this.crypto.hashSessionToken(token);
 
     return this.database.withTransaction(async (client) => {
+      // El contexto RLS se fija en el servidor dentro de esta transacción.
+      await client.query(
+        `SELECT set_config('app.user_id', $1, true),
+                set_config('app.tenant_id', $2, true)`,
+        [inviterUserId, tenantId],
+      );
       const inviter = await client.query<{ role: string }>(
         `SELECT role
          FROM tenant_memberships
@@ -366,6 +372,13 @@ export class IdentityService {
          SET accepted_at = now(), accepted_by_user_id = $2
          WHERE id = $1 AND accepted_at IS NULL`,
         [invitation.id, userId],
+      );
+      // La aceptación ya creó la membresía; ahora fija el contexto del
+      // nuevo usuario para que la política de auditoría valide su identidad.
+      await client.query(
+        `SELECT set_config('app.user_id', $1, true),
+                set_config('app.tenant_id', $2, true)`,
+        [userId, invitation.tenant_id],
       );
       await client.query(
         `INSERT INTO audit_events
