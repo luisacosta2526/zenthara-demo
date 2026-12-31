@@ -97,6 +97,41 @@ CREATE TRIGGER trg_apply_validated_reservation_deposit
 AFTER INSERT OR UPDATE OF status ON payments
 FOR EACH ROW EXECUTE FUNCTION zenthara_apply_validated_reservation_deposit();
 
+-- Los importes y la identidad del cobro son inmutables; solo cambia su decisión.
+CREATE OR REPLACE FUNCTION zenthara_guard_payment_updates()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+  IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+     OR NEW.buyer_id IS DISTINCT FROM OLD.buyer_id
+     OR NEW.development_id IS DISTINCT FROM OLD.development_id
+     OR NEW.reservation_id IS DISTINCT FROM OLD.reservation_id
+     OR NEW.amount_mxn IS DISTINCT FROM OLD.amount_mxn
+     OR NEW.method IS DISTINCT FROM OLD.method
+     OR NEW.reference IS DISTINCT FROM OLD.reference
+     OR NEW.captured_by IS DISTINCT FROM OLD.captured_by
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Los datos originales del pago no pueden modificarse'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    (OLD.status = 'pending_validation' AND NEW.status IN ('validated', 'rejected'))
+    OR (OLD.status = 'validated' AND NEW.status = 'reversed')
+  ) THEN
+    RAISE EXCEPTION 'Transición de estado de pago no permitida'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS trg_guard_payment_updates ON payments;
+CREATE TRIGGER trg_guard_payment_updates
+BEFORE UPDATE ON payments
+FOR EACH ROW EXECUTE FUNCTION zenthara_guard_payment_updates();
+
 ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS payments_staff_read ON payments;
