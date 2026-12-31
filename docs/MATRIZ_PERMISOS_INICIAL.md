@@ -21,3 +21,12 @@
 - Las operaciones sensibles requieren autorización administrativa y registro de auditoría.
 - La matriz debe validarse contra cada flujo antes de producción.
 - Esta tabla documenta el diseño; todavía no demuestra que exista autenticación o aplicación efectiva de permisos.
+
+
+## Bitácora y trazabilidad
+
+- Las invitaciones creadas y aceptadas generan eventos de auditoría asociados a la empresa.
+- El backend debe fijar el usuario y la empresa autenticados dentro de la transacción; el navegador no puede definir el contexto RLS.
+- La migración borrador `006_audit_integrity.sql` agrega una política de inserción vinculada al usuario/empresa activos y un trigger que rechaza UPDATE/DELETE ordinarios.
+- La bitácora no debe contener contraseñas, tokens de invitación, secretos MFA, códigos de recuperación ni datos financieros sensibles innecesarios.
+- La migración no se ha ejecutado. Antes de producción se deben definir privilegios del rol SQL de ejecución, protección contra TRUNCATE, retención, exportación y pruebas de integración con PostgreSQL.
