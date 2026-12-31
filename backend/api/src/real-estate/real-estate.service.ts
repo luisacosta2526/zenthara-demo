@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { PoolClient } from 'pg';
 
 export interface CreateDevelopmentInput {
   code: string;
@@ -21,7 +22,7 @@ export interface CreateLotInput {
 export class RealEstateService {
   constructor(private readonly database: DatabaseService) {}
 
-  private async setTenantContext(client: Parameters<Parameters<DatabaseService['withTransaction']>[0]>[0],
+  private async setTenantContext(client: PoolClient,
     userId: string, tenantId: string): Promise<void> {
     await client.query(
       `SELECT set_config('app.user_id', $1, true),
