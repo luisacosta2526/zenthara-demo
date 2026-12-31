@@ -16,6 +16,14 @@ Registrar cobros de compradores en MXN, conservar evidencia, aplicar validacione
 - Los cortes de caja deben poder filtrarse por día, semana, mes, usuario y medio de pago.
 - La integración bancaria automática se deja para una fase posterior; al inicio las transferencias se capturan manualmente y se validan por administración.
 
+## Primera API implementada en la rama de demostración
+- `GET /api/payments`: lista pagos visibles para el rol y empresa activos; vendedor solo ve pagos de compradores asignados.
+- `POST /api/payments`: owner_admin, backup_admin y secretary pueden capturar efectivo o transferencia. Efectivo queda validado por quien confirma recepción; transferencia queda pendiente.
+- `POST /api/payments/:id/transfer-decision`: solo owner_admin y backup_admin pueden validar o rechazar transferencias pendientes.
+- Los pagos parciales vinculados a un apartado se suman únicamente cuando están validados. Al cubrir el enganche requerido, PostgreSQL cambia el estado del enganche a verificado mediante trigger.
+- La política RLS de inserción impide registrar una transferencia directamente como validada, incluso si se intenta omitir la API.
+- La migración 010 y los endpoints son código de demostración sujeto a pruebas automatizadas; no se han ejecutado en una base de datos productiva.
+
 ## Estados propuestos
 - `captured`: capturado, aún sin validación.
 - `pending_validation`: evidencia recibida y en revisión.
@@ -52,4 +60,4 @@ Registrar cobros de compradores en MXN, conservar evidencia, aplicar validacione
 - Pruebas de concurrencia, pagos parciales, sobrepagos, transferencias duplicadas y reversos.
 
 ## Límites
-Este documento es diseño funcional; no hay todavía un módulo de pagos conectado, una cuenta bancaria integrada ni recibos fiscales. No registrar pagos reales en la API de demostración.
+Este documento describe la primera API de pagos en la rama de demostración. Aún no hay una base de datos productiva, integración bancaria, carga segura de comprobantes, conciliación, distribución general de pagos a mensualidades/recargos, reversos administrativos ni recibos fiscales. No registrar pagos reales en la API de demostración.
