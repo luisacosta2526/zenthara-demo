@@ -8,7 +8,7 @@ import {
   Req,
   Res,
   UnauthorizedException,
-  TooManyRequestsException,
+  HttpException,
   ServiceUnavailableException,
   ForbiddenException,
 } from '@nestjs/common';
@@ -77,7 +77,7 @@ export class AuthController {
 
     const key = this.loginKey(request, identifier);
     if (await this.identity.isLoginRateLimited(key)) {
-      throw new TooManyRequestsException('Intenta nuevamente más tarde.');
+      throw new HttpException('Intenta nuevamente más tarde.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const verified = await this.identity.verifyPassword(identifier, password);
