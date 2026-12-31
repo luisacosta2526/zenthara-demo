@@ -35,9 +35,8 @@ test('membership lookup scopes the request to authenticated user and selected te
   assert.deepEqual(membership, { tenantId: tenantA, role: 'owner_admin' });
   assert.match(db.calls[1].sql, /set_config\('app\.user_id'/);
   assert.match(db.calls[1].sql, /set_config\('app\.tenant_id'/);
-  assert.deepEqual(db.calls[2].params, [userA, tenantA]);
-  assert.match(db.calls[1].sql, /m\.user_id = \$1/);
-  assert.match(db.calls[1].sql, /m\.tenant_id = \$2/);
+  assert.match(db.calls[2].sql, /m\.user_id = \$1/);
+  assert.match(db.calls[2].sql, /m\.tenant_id = \$2/);
   assert.deepEqual(db.calls[2].params, [userA, tenantA]);
 });
 
@@ -45,7 +44,8 @@ test('membership lookup denies a tenant with no active membership', async () => 
   const db = databaseWith([{ rows: [] }]);
   const service = new TenantAccessService(db);
   assert.equal(await service.findActiveMembership(userA, tenantB), null);
-  assert.deepEqual(db.calls[2].params, [userA, tenantB]);
+  assert.match(db.calls[1].sql, /set_config\('app\.tenant_id'/);
+  assert.deepEqual(db.calls[1].params, [userA, tenantB]);
   assert.deepEqual(db.calls[2].params, [userA, tenantB]);
 });
 
@@ -75,7 +75,7 @@ test('audit query is bound to the authenticated tenant and paginated', async () 
 
   assert.equal(events.length, 1);
   assert.equal(events[0].createdAt, createdAt.toISOString());
-  assert.deepEqual(db.calls[2].params, [userA, tenantA]);
+  assert.deepEqual(db.calls[1].params, [userA, tenantA]);
   assert.match(db.calls[2].sql, /WHERE tenant_id = \$1/);
   assert.match(db.calls[2].sql, /LIMIT \$3/);
   assert.deepEqual(db.calls[2].params, [tenantA, null, 25]);
