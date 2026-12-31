@@ -115,6 +115,59 @@ CREATE TRIGGER trg_expire_old_lot_reservations
 BEFORE INSERT ON lot_reservations
 FOR EACH ROW EXECUTE FUNCTION zenthara_expire_old_lot_reservations();
 
+-- Reflejar la solicitud de prórroga en el estado del apartado sin
+-- conceder permisos de actualización directa al vendedor.
+CREATE OR REPLACE FUNCTION zenthara_mark_extension_requested()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+BEGIN
+  UPDATE lot_reservations
+     SET status = 'extension_requested', updated_at = now()
+   WHERE tenant_id = NEW.tenant_id
+     AND id = NEW.reservation_id
+     AND status = 'active';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'El apartado ya no está disponible para solicitar prórroga'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION zenthara_clear_extension_requested()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+BEGIN
+  UPDATE lot_reservations
+     SET status = 'active', updated_at = now()
+   WHERE tenant_id = NEW.tenant_id
+     AND id = NEW.reservation_id
+     AND status = 'extension_requested';
+  RETURN NEW;
+END;
+$;
+
+REVOKE ALL ON FUNCTION zenthara_mark_extension_requested() FROM PUBLIC;
+REVOKE ALL ON FUNCTION zenthara_clear_extension_requested() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS trg_mark_extension_requested ON reservation_extension_requests;
+CREATE TRIGGER trg_mark_extension_requested
+AFTER INSERT ON reservation_extension_requests
+FOR EACH ROW EXECUTE FUNCTION zenthara_mark_extension_requested();
+
+DROP TRIGGER IF EXISTS trg_clear_extension_requested ON reservation_extension_requests;
+CREATE TRIGGER trg_clear_extension_requested
+AFTER UPDATE OF status ON reservation_extension_requests
+FOR EACH ROW
+WHEN (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected'))
+EXECUTE FUNCTION zenthara_clear_extension_requested();
+
 ALTER TABLE lot_reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reservation_extension_requests ENABLE ROW LEVEL SECURITY;
 
